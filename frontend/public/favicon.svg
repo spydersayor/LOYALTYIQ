@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="lq-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#11182c" />
+      <stop offset="100%" stop-color="#070b18" />
+    </linearGradient>
+    <linearGradient id="lq-accent" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1" />
+      <stop offset="50%" stop-color="#8b5cf6" />
+      <stop offset="100%" stop-color="#3b82f6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark navy badge -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#lq-bg)" stroke="url(#lq-accent)" stroke-width="2.5" />
+
+  <!-- Stylized geometric "L" -->
+  <path
+    d="M19 16C19 14.3431 20.3431 13 22 13H25.5C27.1569 13 28.5 14.3431 28.5 16V40.5H43C44.6569 40.5 46 41.8431 46 43.5V47C46 48.6569 44.6569 50 43 50H22C20.3431 50 19 48.6569 19 47V16Z"
+    fill="#f1f5f9"
+  />
+
+  <!-- Loyalty & AI 4-point spark motif -->
+  <path
+    d="M44 13L46.4 18.6L52 21L46.4 23.4L44 29L41.6 23.4L36 21L41.6 18.6L44 13Z"
+    fill="url(#lq-accent)"
+  />
+  <circle cx="44" cy="21" r="2.2" fill="#e0e7ff" />
+</svg>
