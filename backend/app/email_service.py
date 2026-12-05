@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import smtplib
+import socket
+import time
 from email.message import EmailMessage
 from typing import Any
 
 from fastapi import HTTPException, status
 
 from app import config
+
+logger = logging.getLogger("loyaltyiq.email")
 
 
 def send_otp_email(
@@ -34,6 +39,7 @@ def send_otp_email(
     ttl = config.OTP_TTL_MINUTES
 
     if not config.SMTP_USER or not config.SMTP_PASSWORD:
+        logger.warning("SMTP delivery unavailable: credentials not configured (purpose=%s)", purpose)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
@@ -76,16 +82,54 @@ def send_otp_email(
     msg.set_content(plain_body)
     msg.add_alternative(html_body, subtype="html")
 
+    timeout_sec = config.SMTP_TIMEOUT_SECONDS
+    deadline = time.monotonic() + timeout_sec
+
+    def _apply_remaining_timeout(smtp_server: smtplib.SMTP) -> None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"SMTP workflow exceeded {timeout_sec}s total budget")
+        if smtp_server.sock is not None:
+            smtp_server.sock.settimeout(remaining)
+
     try:
-        with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=15) as server:
+        with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=timeout_sec) as server:
+            _apply_remaining_timeout(server)
             server.ehlo()
+            _apply_remaining_timeout(server)
             server.starttls()
+            _apply_remaining_timeout(server)
             server.ehlo()
+            _apply_remaining_timeout(server)
             server.login(config.SMTP_USER, config.SMTP_PASSWORD)
+            _apply_remaining_timeout(server)
             server.send_message(msg)
         return {"delivered": True, "mode": "smtp"}
+    except (TimeoutError, socket.timeout) as exc:
+        logger.error(
+            "SMTP delivery timed out after %ss (host=%s, port=%s, purpose=%s): %s",
+            timeout_sec,
+            config.SMTP_HOST,
+            config.SMTP_PORT,
+            purpose,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=(
+                f"Email verification service timed out after {timeout_sec}s while connecting to SMTP. "
+                "Please try again."
+            ),
+        ) from exc
     except Exception as exc:
+        logger.error(
+            "SMTP delivery failed (host=%s, port=%s, purpose=%s): %s",
+            config.SMTP_HOST,
+            config.SMTP_PORT,
+            purpose,
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to send verification email via SMTP: {exc}",
+            detail=f"Failed to send verification email via SMTP ({type(exc).__name__}).",
         ) from exc

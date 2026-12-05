@@ -65,6 +65,7 @@ SMTP_PORT = int(os.getenv("LOYALTYIQ_SMTP_PORT", "587"))
 SMTP_USER = os.getenv("LOYALTYIQ_SMTP_USER", "").strip()
 SMTP_PASSWORD = os.getenv("LOYALTYIQ_SMTP_PASSWORD", "").strip()
 SMTP_FROM = os.getenv("LOYALTYIQ_SMTP_FROM", "").strip() or SMTP_USER
+SMTP_TIMEOUT_SECONDS = max(1, int(os.getenv("LOYALTYIQ_SMTP_TIMEOUT_SECONDS", "8")))
 OTP_TTL_MINUTES = int(os.getenv("LOYALTYIQ_OTP_TTL_MINUTES", "10"))
 REQUIRE_LOGIN_OTP = os.getenv("LOYALTYIQ_REQUIRE_LOGIN_OTP", "true").lower() in ("1", "true", "yes")
 

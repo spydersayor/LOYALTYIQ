@@ -229,7 +229,11 @@ async def _run_all_api_checks(db_file: Path) -> None:
                     smtp_data = smtp_login.json()["data"]
                     assert smtp_data["delivery_mode"] == "smtp"
                     assert "dev_otp_code" not in smtp_data
-                    smtp_cls.assert_called_once_with(config.SMTP_HOST, config.SMTP_PORT, timeout=15)
+                    smtp_cls.assert_called_once_with(
+                        config.SMTP_HOST,
+                        config.SMTP_PORT,
+                        timeout=config.SMTP_TIMEOUT_SECONDS,
+                    )
                     mock_smtp_instance.starttls.assert_called_once()
                     mock_smtp_instance.login.assert_called_once_with("sender@gmail.com", "app-password-demo")
                     mock_smtp_instance.send_message.assert_called_once()
@@ -334,6 +338,158 @@ def test_full_api_workflow():
         asyncio.run(_run_all_api_checks(Path(tmpdir) / "test_loyaltyiq.db"))
 
 
+async def _run_registration_resilience_checks(db_file: Path) -> None:
+    import sqlite3
+    from concurrent.futures import ThreadPoolExecutor
+    from app.database import db_session, get_connection
+
+    orig_db_path = config.DB_PATH
+    orig_smtp_user = config.SMTP_USER
+    orig_smtp_pass = config.SMTP_PASSWORD
+    orig_timeout = config.SMTP_TIMEOUT_SECONDS
+    config.DB_PATH = db_file
+    try:
+        async with app.router.lifespan_context(app):
+            # 1. Verify SQLite WAL mode and busy_timeout=5000
+            conn = get_connection()
+            try:
+                journal_mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+                busy_timeout = conn.execute("PRAGMA busy_timeout;").fetchone()[0]
+                assert str(journal_mode).lower() == "wal"
+                assert int(busy_timeout) == 5000
+            finally:
+                conn.close()
+
+            # 2. Verify concurrent SQLite writes succeed without lock errors
+            def _concurrent_write(idx: int) -> int:
+                with db_session() as c:
+                    c.execute(
+                        "INSERT INTO revoked_tokens (jti, expires_at) VALUES (?, ?)",
+                        (f"concurrent-jti-{idx}", "2099-01-01T00:00:00+00:00"),
+                    )
+                return idx
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                results = list(pool.map(_concurrent_write, range(12)))
+            assert len(results) == 12
+
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                config.SMTP_USER = "sender@gmail.com"
+                config.SMTP_PASSWORD = "app-password-demo"
+                config.SMTP_TIMEOUT_SECONDS = 8
+
+                # 3. SMTP connection timeout -> 504, user remains unverified, no OTP exposed
+                with patch("app.email_service.smtplib.SMTP", side_effect=TimeoutError("timed out")) as smtp_cls:
+                    timeout_res = await client.post(
+                        "/auth/register",
+                        json={
+                            "full_name": "Retry User",
+                            "email": "retry.user@gmail.com",
+                            "password": "Password1",
+                            "confirm_password": "Password1",
+                        },
+                    )
+                    assert timeout_res.status_code == 504
+                    assert "dev_otp_code" not in timeout_res.text
+                    smtp_cls.assert_called_once_with(config.SMTP_HOST, config.SMTP_PORT, timeout=8)
+
+                with db_session() as c:
+                    row = c.execute(
+                        "SELECT is_verified FROM users WHERE email = ?",
+                        ("retry.user@gmail.com",),
+                    ).fetchone()
+                    assert row is not None
+                    assert row["is_verified"] == 0
+
+                # 3b. Multi-step SMTP workflow exceeding total time budget -> 504 before login/send
+                import time as _time
+
+                slow_smtp_instance = MagicMock()
+                slow_smtp_cm = MagicMock()
+                slow_smtp_cm.__enter__.return_value = slow_smtp_instance
+                slow_smtp_instance.starttls.side_effect = lambda: _time.sleep(1.05)
+
+                config.SMTP_TIMEOUT_SECONDS = 1
+                with patch("app.email_service.smtplib.SMTP", return_value=slow_smtp_cm):
+                    budget_res = await client.post(
+                        "/auth/register",
+                        json={
+                            "full_name": "Retry User",
+                            "email": "retry.user@gmail.com",
+                            "password": "Password1",
+                            "confirm_password": "Password1",
+                        },
+                    )
+                    assert budget_res.status_code == 504
+                    assert "dev_otp_code" not in budget_res.text
+                    slow_smtp_instance.login.assert_not_called()
+                    slow_smtp_instance.send_message.assert_not_called()
+                config.SMTP_TIMEOUT_SECONDS = 8
+
+                # 4. SMTP auth/delivery failure -> 502, user still unverified
+                with patch("app.email_service.smtplib.SMTP", side_effect=OSError("Network unreachable")):
+                    fail_res = await client.post(
+                        "/auth/register",
+                        json={
+                            "full_name": "Retry User",
+                            "email": "retry.user@gmail.com",
+                            "password": "Password1",
+                            "confirm_password": "Password1",
+                        },
+                    )
+                    assert fail_res.status_code == 502
+                    assert "dev_otp_code" not in fail_res.text
+
+                # 5. Unverified retry succeeds once SMTP works AND DB transaction is already closed before SMTP I/O
+                mock_smtp_instance = MagicMock()
+                mock_smtp_cm = MagicMock()
+                mock_smtp_cm.__enter__.return_value = mock_smtp_instance
+
+                def _assert_db_unlocked_during_smtp(*args, **kwargs):
+                    # Must be able to write to SQLite while SMTP is executing (proves transaction closed first)
+                    with db_session() as c:
+                        u = c.execute(
+                            "SELECT is_verified FROM users WHERE email = ?",
+                            ("retry.user@gmail.com",),
+                        ).fetchone()
+                        assert u is not None and u["is_verified"] == 0
+                        c.execute(
+                            "INSERT OR IGNORE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)",
+                            ("during-smtp-write", "2099-01-01T00:00:00+00:00"),
+                        )
+                    return mock_smtp_cm
+
+                with patch("app.email_service.smtplib.SMTP", side_effect=_assert_db_unlocked_during_smtp):
+                    ok_res = await client.post(
+                        "/auth/register",
+                        json={
+                            "full_name": "Retry User",
+                            "email": "retry.user@gmail.com",
+                            "password": "Password2",
+                            "confirm_password": "Password2",
+                        },
+                    )
+                    assert ok_res.status_code == 201
+                    ok_data = ok_res.json()["data"]
+                    assert ok_data["verification_required"] is True
+                    assert "dev_otp_code" not in ok_data
+                    mock_smtp_instance.starttls.assert_called_once()
+                    mock_smtp_instance.login.assert_called_once_with("sender@gmail.com", "app-password-demo")
+                    mock_smtp_instance.send_message.assert_called_once()
+    finally:
+        config.DB_PATH = orig_db_path
+        config.SMTP_USER = orig_smtp_user
+        config.SMTP_PASSWORD = orig_smtp_pass
+        config.SMTP_TIMEOUT_SECONDS = orig_timeout
+
+
+def test_registration_smtp_timeout_and_sqlite_concurrency():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        asyncio.run(_run_registration_resilience_checks(Path(tmpdir) / "test_resilience.db"))
+
+
 if __name__ == "__main__":
     test_full_api_workflow()
+    test_registration_smtp_timeout_and_sqlite_concurrency()
     print("ALL_API_CHECKS_PASSED")

@@ -36,13 +36,11 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 MAX_OTP_ATTEMPTS = 5
 
 
-def _issue_and_send_otp(
+def _create_otp_token(
     conn,
     user_id: int,
-    email: str,
-    full_name: str,
     purpose: str,
-) -> dict[str, Any]:
+) -> str:
     now = datetime.now(timezone.utc)
     expires_at = (now + timedelta(minutes=config.OTP_TTL_MINUTES)).isoformat()
     raw_code = f"{secrets.randbelow(900000) + 100000}"
@@ -58,9 +56,17 @@ def _issue_and_send_otp(
         """,
         (user_id, purpose, hash_otp_code(user_id, purpose, raw_code), expires_at, now.isoformat()),
     )
+    return raw_code
 
+
+def _send_otp_and_build_response(
+    email: str,
+    full_name: str,
+    raw_code: str,
+    purpose: str,
+) -> dict[str, Any]:
     delivery = send_otp_email(email, full_name, raw_code, purpose)
-    result: dict[str, Any] = {
+    return {
         "verification_required": True,
         "purpose": purpose,
         "email": email,
@@ -68,7 +74,6 @@ def _issue_and_send_otp(
         "delivery_mode": delivery["mode"],
         "message": f"A 6-digit verification code has been sent to {email}.",
     }
-    return result
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
@@ -103,14 +108,14 @@ def register_user(payload: RegisterRequest) -> dict[str, Any]:
             )
             user_id = cur.lastrowid
 
-        verification_payload = _issue_and_send_otp(
-            conn,
-            user_id=user_id,
-            email=payload.email,
-            full_name=payload.full_name,
-            purpose="register",
-        )
+        raw_code = _create_otp_token(conn, user_id=user_id, purpose="register")
 
+    verification_payload = _send_otp_and_build_response(
+        email=payload.email,
+        full_name=payload.full_name,
+        raw_code=raw_code,
+        purpose="register",
+    )
     return {"status": "ok", "data": verification_payload}
 
 
@@ -133,21 +138,26 @@ def login_user(payload: LoginRequest) -> dict[str, Any]:
             )
 
         is_verified = bool(user_row["is_verified"])
+        otp_dispatch: tuple[str, str, str, str] | None = None
         if not is_verified or config.REQUIRE_LOGIN_OTP:
             purpose = "register" if not is_verified else "login"
-            verification_payload = _issue_and_send_otp(
-                conn,
-                user_id=user_row["id"],
-                email=user_row["email"],
-                full_name=user_row["full_name"],
-                purpose=purpose,
-            )
-            verification_payload["remember_me"] = payload.remember_me
-            return {"status": "ok", "data": verification_payload}
+            raw_code = _create_otp_token(conn, user_id=user_row["id"], purpose=purpose)
+            otp_dispatch = (user_row["email"], user_row["full_name"], raw_code, purpose)
+        else:
+            now_iso = datetime.now(timezone.utc).isoformat()
+            conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_iso, user_row["id"]))
+            updated_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_row["id"],)).fetchone()
 
-        now_iso = datetime.now(timezone.utc).isoformat()
-        conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_iso, user_row["id"]))
-        updated_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_row["id"],)).fetchone()
+    if otp_dispatch is not None:
+        email, full_name, raw_code, purpose = otp_dispatch
+        verification_payload = _send_otp_and_build_response(
+            email=email,
+            full_name=full_name,
+            raw_code=raw_code,
+            purpose=purpose,
+        )
+        verification_payload["remember_me"] = payload.remember_me
+        return {"status": "ok", "data": verification_payload}
 
     user = serialize_user(updated_row)
     token, expires_at = create_access_token(user, remember_me=payload.remember_me)
@@ -257,13 +267,16 @@ def resend_otp(payload: ResendOtpRequest) -> dict[str, Any]:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Account not found.",
             )
-        verification_payload = _issue_and_send_otp(
-            conn,
-            user_id=user_row["id"],
-            email=user_row["email"],
-            full_name=user_row["full_name"],
-            purpose=payload.purpose,
-        )
+        raw_code = _create_otp_token(conn, user_id=user_row["id"], purpose=payload.purpose)
+        user_email = user_row["email"]
+        user_full_name = user_row["full_name"]
+
+    verification_payload = _send_otp_and_build_response(
+        email=user_email,
+        full_name=user_full_name,
+        raw_code=raw_code,
+        purpose=payload.purpose,
+    )
     return {"status": "ok", "data": verification_payload}
 
 
@@ -295,6 +308,7 @@ def logout_user(current_user: dict[str, Any] = Depends(get_current_user)) -> dic
 def forgot_password(payload: ForgotPasswordRequest) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     expires_at = (now + timedelta(minutes=config.OTP_TTL_MINUTES)).isoformat()
+    reset_dispatch: tuple[str, str, str] | None = None
 
     with db_session() as conn:
         user_row = conn.execute(
@@ -314,7 +328,11 @@ def forgot_password(payload: ForgotPasswordRequest) -> dict[str, Any]:
                 """,
                 (user_row["id"], hash_reset_token(raw_code), expires_at, now.isoformat()),
             )
-            send_otp_email(user_row["email"], user_row["full_name"], raw_code, "reset")
+            reset_dispatch = (user_row["email"], user_row["full_name"], raw_code)
+
+    if reset_dispatch is not None:
+        target_email, target_name, raw_code = reset_dispatch
+        send_otp_email(target_email, target_name, raw_code, "reset")
 
     return {
         "status": "ok",
