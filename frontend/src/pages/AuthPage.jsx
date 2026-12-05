@@ -14,7 +14,17 @@ import {
 } from 'lucide-react';
 import { extractErrorMessage, loyaltyApi } from '../services/api';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+
+function isValidEmail(value) {
+  const cleaned = value.trim();
+  if (!cleaned || cleaned.length > 160 || cleaned.includes('..')) return false;
+  const [local, domain] = cleaned.split('@');
+  if (!local || !domain || local.startsWith('.') || local.endsWith('.')) return false;
+  const tld = domain.split('.').pop();
+  if (!tld || tld.length < 2) return false;
+  return EMAIL_RE.test(cleaned);
+}
 
 function PasswordInput({ id, label, value, onChange, placeholder, error, autoComplete }) {
   const [visible, setVisible] = useState(false);
@@ -49,6 +59,7 @@ function PasswordInput({ id, label, value, onChange, placeholder, error, autoCom
 export default function AuthPage({
   mode = 'login',
   onModeChange,
+  onBackToHome,
   onAuthSuccess,
   systemHealth,
 }) {
@@ -61,7 +72,7 @@ export default function AuthPage({
   const [regPassword, setRegPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  const [otpChallenge, setOtpChallenge] = useState(null); // { email, purpose, rememberMe, message, devOtpCode }
+  const [otpChallenge, setOtpChallenge] = useState(null); // { email, purpose, rememberMe, message, deliveryMode }
   const [otpCode, setOtpCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
 
@@ -70,7 +81,6 @@ export default function AuthPage({
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [devResetHint, setDevResetHint] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState('');
@@ -93,7 +103,6 @@ export default function AuthPage({
     setOtpCode('');
     if (nextMode === 'forgot') {
       setResetStep('request');
-      setDevResetHint('');
     }
     onModeChange(nextMode);
   };
@@ -105,9 +114,8 @@ export default function AuthPage({
       rememberMe: Boolean(rememberFlag),
       message: data.message,
       deliveryMode: data.delivery_mode,
-      devOtpCode: data.dev_otp_code || '',
     });
-    setOtpCode(data.dev_otp_code || '');
+    setOtpCode('');
     setResendCooldown(30);
     setSuccessMsg(data.message);
   };
@@ -115,7 +123,7 @@ export default function AuthPage({
   const handleLogin = async (e) => {
     e.preventDefault();
     const errs = {};
-    if (!EMAIL_RE.test(loginEmail.trim())) errs.email = 'Enter a valid email address.';
+    if (!isValidEmail(loginEmail)) errs.email = 'Enter a valid email address.';
     if (!loginPassword) errs.password = 'Password is required.';
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) return;
@@ -145,7 +153,7 @@ export default function AuthPage({
     e.preventDefault();
     const errs = {};
     if (fullName.trim().length < 2) errs.fullName = 'Full name must be at least 2 characters.';
-    if (!EMAIL_RE.test(regEmail.trim())) errs.email = 'Enter a valid email address.';
+    if (!isValidEmail(regEmail)) errs.email = 'Enter a valid email address.';
     if (
       regPassword.length < 8 ||
       !/[A-Za-z]/.test(regPassword) ||
@@ -228,7 +236,7 @@ export default function AuthPage({
   const handleRequestReset = async (e) => {
     e.preventDefault();
     const errs = {};
-    if (!EMAIL_RE.test(forgotEmail.trim())) errs.email = 'Enter a valid email address.';
+    if (!isValidEmail(forgotEmail)) errs.email = 'Enter a valid email address.';
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
@@ -238,10 +246,7 @@ export default function AuthPage({
     try {
       const res = await loyaltyApi.forgotPassword({ email: forgotEmail.trim() });
       setSuccessMsg(res.message);
-      setDevResetHint(res.dev_reset_code || '');
-      if (res.dev_reset_code) {
-        setResetCode(res.dev_reset_code);
-      }
+      setResetCode('');
       setResetStep('confirm');
     } catch (err) {
       setServerError(extractErrorMessage(err));
@@ -278,7 +283,6 @@ export default function AuthPage({
       });
       setLoginEmail(forgotEmail.trim());
       setLoginPassword('');
-      setDevResetHint('');
       onModeChange('login');
       setSuccessMsg(res.message);
     } catch (err) {
@@ -292,14 +296,22 @@ export default function AuthPage({
     <div className="auth-shell">
       <div className="auth-hero">
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div className="brand-mark">
-              <BrainCircuit size={22} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div className="brand-mark">
+                <BrainCircuit size={22} />
+              </div>
+              <div>
+                <div className="brand-title" style={{ fontSize: '1.2rem' }}>LOYALTYIQ</div>
+                <div className="brand-tagline">Predict. Explain. Retain.</div>
+              </div>
             </div>
-            <div>
-              <div className="brand-title" style={{ fontSize: '1.2rem' }}>LOYALTYIQ</div>
-              <div className="brand-tagline">Predict. Explain. Retain.</div>
-            </div>
+            {onBackToHome && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onBackToHome}>
+                <ArrowLeft size={14} />
+                Home
+              </button>
+            )}
           </div>
 
           <h1 style={{ fontSize: '2.2rem', fontWeight: 800, lineHeight: 1.2, marginTop: 44, letterSpacing: '-0.02em' }}>
@@ -428,15 +440,6 @@ export default function AuthPage({
                 <ArrowLeft size={14} />
                 Back
               </button>
-
-              {otpChallenge.devOtpCode && (
-                <div className="notice-banner">
-                  <span>
-                    <strong>Development Mode Code:</strong>{' '}
-                    <span className="mono">{otpChallenge.devOtpCode}</span> (live Gmail SMTP activates automatically once configured in backend env vars)
-                  </span>
-                </div>
-              )}
 
               <div className="field">
                 <label htmlFor="otp-code">6-Digit Verification Code</label>
@@ -652,15 +655,6 @@ export default function AuthPage({
                 </form>
               ) : (
                 <form onSubmit={handleConfirmReset} style={{ display: 'flex', flexDirection: 'column', gap: 14 }} noValidate>
-                  {devResetHint && (
-                    <div className="notice-banner">
-                      <span>
-                        <strong>Development Verification Code:</strong>{' '}
-                        <span className="mono">{devResetHint}</span> (valid 10 minutes)
-                      </span>
-                    </div>
-                  )}
-
                   <div className="field">
                     <label htmlFor="reset-code">Verification Reset Code</label>
                     <input

@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError, field_validator, model_validator
 
-EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_ADAPTER = TypeAdapter(EmailStr)
+
+
+def normalize_and_validate_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    try:
+        validated = _EMAIL_ADAPTER.validate_python(cleaned)
+    except ValidationError as exc:
+        raise ValueError("Please enter a valid email address.") from exc
+    return str(validated).lower()
 
 
 class CustomerFeatures(BaseModel):
@@ -149,10 +157,7 @@ class RegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if not EMAIL_REGEX.match(cleaned):
-            raise ValueError("Please enter a valid email address.")
-        return cleaned
+        return normalize_and_validate_email(v)
 
     @field_validator("password")
     @classmethod
@@ -178,10 +183,7 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if not EMAIL_REGEX.match(cleaned):
-            raise ValueError("Please enter a valid email address.")
-        return cleaned
+        return normalize_and_validate_email(v)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -190,10 +192,7 @@ class ForgotPasswordRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if not EMAIL_REGEX.match(cleaned):
-            raise ValueError("Please enter a valid email address.")
-        return cleaned
+        return normalize_and_validate_email(v)
 
 
 class ResetPasswordRequest(BaseModel):
@@ -205,7 +204,7 @@ class ResetPasswordRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: str) -> str:
-        return v.strip().lower()
+        return normalize_and_validate_email(v)
 
     @field_validator("new_password")
     @classmethod
@@ -234,10 +233,7 @@ class VerifyOtpRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if not EMAIL_REGEX.match(cleaned):
-            raise ValueError("Please enter a valid email address.")
-        return cleaned
+        return normalize_and_validate_email(v)
 
     @field_validator("otp_code")
     @classmethod
@@ -255,10 +251,7 @@ class ResendOtpRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if not EMAIL_REGEX.match(cleaned):
-            raise ValueError("Please enter a valid email address.")
-        return cleaned
+        return normalize_and_validate_email(v)
 
 
 class ApiResponse(BaseModel):

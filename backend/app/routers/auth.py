@@ -66,14 +66,8 @@ def _issue_and_send_otp(
         "email": email,
         "expires_in_minutes": config.OTP_TTL_MINUTES,
         "delivery_mode": delivery["mode"],
-        "message": (
-            f"A 6-digit verification code has been sent to {email}."
-            if delivery["delivered"]
-            else f"Development mode: enter the 6-digit verification code for {email} below (configure Gmail SMTP for live delivery)."
-        ),
+        "message": f"A 6-digit verification code has been sent to {email}.",
     }
-    if not delivery["delivered"] and config.ENV == "development":
-        result["dev_otp_code"] = raw_code
     return result
 
 
@@ -301,7 +295,6 @@ def logout_user(current_user: dict[str, Any] = Depends(get_current_user)) -> dic
 def forgot_password(payload: ForgotPasswordRequest) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     expires_at = (now + timedelta(minutes=config.OTP_TTL_MINUTES)).isoformat()
-    dev_code = None
 
     with db_session() as conn:
         user_row = conn.execute(
@@ -321,17 +314,14 @@ def forgot_password(payload: ForgotPasswordRequest) -> dict[str, Any]:
                 """,
                 (user_row["id"], hash_reset_token(raw_code), expires_at, now.isoformat()),
             )
-            delivery = send_otp_email(user_row["email"], user_row["full_name"], raw_code, "reset")
-            if not delivery["delivered"] and config.ENV == "development":
-                dev_code = raw_code
+            send_otp_email(user_row["email"], user_row["full_name"], raw_code, "reset")
 
-    response_data: dict[str, Any] = {
-        "message": "If an account exists for that email address, a 6-digit verification reset code has been sent.",
+    return {
+        "status": "ok",
+        "data": {
+            "message": "If an account exists for that email address, a 6-digit verification reset code has been sent.",
+        },
     }
-    if dev_code is not None:
-        response_data["dev_reset_code"] = dev_code
-
-    return {"status": "ok", "data": response_data}
 
 
 @router.post("/reset-password")

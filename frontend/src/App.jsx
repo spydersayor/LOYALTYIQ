@@ -10,6 +10,7 @@ import {
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AuthPage from './pages/AuthPage';
+import LandingPage from './pages/LandingPage';
 import OverviewPage from './pages/OverviewPage';
 import CustomersPage from './pages/CustomersPage';
 import PredictionsPage from './pages/PredictionsPage';
@@ -28,19 +29,23 @@ const PROTECTED_TABS = new Set([
   'settings',
 ]);
 
+const PUBLIC_PAGES = new Set(['home', 'about', 'features', 'pricing', 'contact']);
 const AUTH_MODES = new Set(['login', 'register', 'forgot']);
 
 function getInitialRoute() {
-  const hash = window.location.hash.replace(/^#\/?/, '').trim();
-  if (AUTH_MODES.has(hash)) return { authMode: hash, tab: 'overview' };
-  if (PROTECTED_TABS.has(hash)) return { authMode: 'login', tab: hash };
-  return { authMode: 'login', tab: 'overview' };
+  const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+  const hash = rawHash === '' || rawHash === 'landing' ? 'home' : rawHash;
+  if (PUBLIC_PAGES.has(hash)) return { publicView: hash, authMode: 'login', tab: 'overview' };
+  if (AUTH_MODES.has(hash)) return { publicView: 'auth', authMode: hash, tab: 'overview' };
+  if (PROTECTED_TABS.has(hash)) return { publicView: 'auth', authMode: 'login', tab: hash };
+  return { publicView: 'home', authMode: 'login', tab: 'overview' };
 }
 
 export default function App() {
   const initialRoute = getInitialRoute();
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [publicView, setPublicView] = useState(initialRoute.publicView);
   const [authMode, setAuthMode] = useState(initialRoute.authMode);
 
   const [activeTab, setActiveTab] = useState(initialRoute.tab);
@@ -73,6 +78,7 @@ export default function App() {
     setRetentionSummary(null);
     setLatestAnalysis(null);
     setPrefillCustomer(null);
+    setPublicView('auth');
     setAuthMode('login');
     syncHash('login');
   }, [syncHash]);
@@ -101,7 +107,7 @@ export default function App() {
     if (!session?.token) {
       if (active) {
         setAuthChecking(false);
-        syncHash(authMode);
+        syncHash(publicView === 'auth' ? authMode : publicView);
       }
       return;
     }
@@ -130,19 +136,24 @@ export default function App() {
   // Listen to browser hash changes to enforce protected route guard
   useEffect(() => {
     const onHashChange = () => {
-      const hash = window.location.hash.replace(/^#\/?/, '').trim();
+      const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+      const normalized = rawHash === '' || rawHash === 'landing' ? 'home' : rawHash;
       if (!user) {
-        if (AUTH_MODES.has(hash)) {
-          setAuthMode(hash);
+        if (PUBLIC_PAGES.has(normalized)) {
+          setPublicView(normalized);
+        } else if (AUTH_MODES.has(normalized)) {
+          setPublicView('auth');
+          setAuthMode(normalized);
         } else {
+          setPublicView('auth');
           setAuthMode('login');
           syncHash('login');
         }
         return;
       }
 
-      if (PROTECTED_TABS.has(hash)) {
-        setActiveTab(hash);
+      if (PROTECTED_TABS.has(rawHash)) {
+        setActiveTab(rawHash);
       } else {
         setActiveTab('overview');
         syncHash('overview');
@@ -205,6 +216,7 @@ export default function App() {
 
   const navigateTab = (tabId) => {
     if (!user) {
+      setPublicView('auth');
       setAuthMode('login');
       syncHash('login');
       return;
@@ -241,12 +253,36 @@ export default function App() {
   }
 
   if (!user) {
+    if (publicView !== 'auth') {
+      return (
+        <LandingPage
+          activePage={PUBLIC_PAGES.has(publicView) ? publicView : 'home'}
+          onNavigatePage={(pageId) => {
+            const target = PUBLIC_PAGES.has(pageId) ? pageId : 'home';
+            setPublicView(target);
+            syncHash(target);
+          }}
+          onNavigateAuth={(nextMode) => {
+            const targetMode = AUTH_MODES.has(nextMode) ? nextMode : 'login';
+            setPublicView('auth');
+            setAuthMode(targetMode);
+            syncHash(targetMode);
+          }}
+          systemHealth={systemHealth}
+        />
+      );
+    }
+
     return (
       <AuthPage
         mode={authMode}
         onModeChange={(nextMode) => {
           setAuthMode(nextMode);
           syncHash(nextMode);
+        }}
+        onBackToHome={() => {
+          setPublicView('home');
+          syncHash('home');
         }}
         onAuthSuccess={handleAuthSuccess}
         systemHealth={systemHealth}

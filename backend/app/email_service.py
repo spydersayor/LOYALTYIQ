@@ -17,7 +17,7 @@ def send_otp_email(
     otp_code: str,
     purpose: str,
 ) -> dict[str, Any]:
-    """Send a 6-digit verification code via Gmail/SMTP, or return dev fallback locally when SMTP is unconfigured."""
+    """Send a 6-digit verification code via Gmail/SMTP. Fails closed if SMTP is unconfigured."""
     subject_map = {
         "register": "LOYALTYIQ — Verify Your Email Address",
         "login": "LOYALTYIQ — Your Sign-In Verification Code",
@@ -34,8 +34,6 @@ def send_otp_email(
     ttl = config.OTP_TTL_MINUTES
 
     if not config.SMTP_USER or not config.SMTP_PASSWORD:
-        if config.ENV == "development":
-            return {"delivered": False, "mode": "development_fallback"}
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(

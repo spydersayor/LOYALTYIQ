@@ -46,68 +46,29 @@ async def _run_all_api_checks(db_file: Path) -> None:
                     unauth = await client.get(protected_path)
                     assert unauth.status_code == 401, f"Expected 401 on {protected_path}, got {unauth.status_code}"
 
-                # 2. Registration validation & 6-digit OTP verification flow
-                bad_reg = await client.post(
-                    "/auth/register",
-                    json={
-                        "full_name": "Priya Nair",
-                        "email": "priya@gmail.com",
-                        "password": "Password1",
-                        "confirm_password": "Password2",
-                    },
-                )
-                assert bad_reg.status_code == 422
+                # 1b. Email validation rejects malformed addresses across auth schemas
+                for bad_email in ("plainaddress", "user@domain..com", "user@.com", "user@-bad.com"):
+                    bad_login_email = await client.post(
+                        "/auth/login",
+                        json={"email": bad_email, "password": "Password1"},
+                    )
+                    assert bad_login_email.status_code == 422, f"Expected 422 for {bad_email}"
+                    bad_reset_email = await client.post(
+                        "/auth/reset-password",
+                        json={
+                            "email": bad_email,
+                            "reset_code": "123456",
+                            "new_password": "NewPassword9",
+                            "confirm_password": "NewPassword9",
+                        },
+                    )
+                    assert bad_reset_email.status_code == 422, f"Expected 422 on reset for {bad_email}"
 
-                reg_res = await client.post(
-                    "/auth/register",
-                    json={
-                        "full_name": "Priya Nair",
-                        "email": "priya@gmail.com",
-                        "password": "Password1",
-                        "confirm_password": "Password1",
-                    },
-                )
-                assert reg_res.status_code == 201
-                reg_data = reg_res.json()["data"]
-                assert reg_data["verification_required"] is True
-                assert reg_data["purpose"] == "register"
-                reg_otp = reg_data["dev_otp_code"]
-                assert len(reg_otp) == 6 and reg_otp.isdigit()
-
-                # Wrong OTP rejected
-                wrong_otp = await client.post(
-                    "/auth/verify-otp",
-                    json={
-                        "email": "priya@gmail.com",
-                        "otp_code": "000000" if reg_otp != "000000" else "111111",
-                        "purpose": "register",
-                    },
-                )
-                assert wrong_otp.status_code == 401
-
-                # Resend OTP issues fresh code & verify completes registration
-                resend_res = await client.post(
-                    "/auth/resend-otp",
-                    json={"email": "priya@gmail.com", "purpose": "register"},
-                )
-                assert resend_res.status_code == 200
-                fresh_reg_otp = resend_res.json()["data"]["dev_otp_code"]
-
-                verify_reg = await client.post(
-                    "/auth/verify-otp",
-                    json={
-                        "email": "priya@gmail.com",
-                        "otp_code": fresh_reg_otp,
-                        "purpose": "register",
-                    },
-                )
-                assert verify_reg.status_code == 200
-                verify_data = verify_reg.json()["data"]
-                assert verify_data["user"]["is_verified"] is True
-                assert verify_data["user"]["role"] == "Authorized Reviewer"
-
-                # Duplicate registration on verified email blocked with 409
-                dup_reg = await client.post(
+                # 1c. Missing SMTP credentials must fail closed (503) even in development mode
+                config.SMTP_USER = ""
+                config.SMTP_PASSWORD = ""
+                config.ENV = "development"
+                dev_missing_smtp = await client.post(
                     "/auth/register",
                     json={
                         "full_name": "Priya Nair",
@@ -116,50 +77,142 @@ async def _run_all_api_checks(db_file: Path) -> None:
                         "confirm_password": "Password1",
                     },
                 )
-                assert dup_reg.status_code == 409
+                assert dev_missing_smtp.status_code == 503
+                assert "dev_otp_code" not in dev_missing_smtp.text
 
-                # 3. Forgot Password -> Reset Password -> 2-step Login OTP
-                forgot_res = await client.post(
-                    "/auth/forgot-password",
-                    json={"email": "priya@gmail.com"},
-                )
-                assert forgot_res.status_code == 200
-                reset_code = forgot_res.json()["data"]["dev_reset_code"]
-                assert reset_code
+                # Capture delivered OTPs via mocked send_otp_email (no OTPs ever returned in API responses)
+                sent_emails: list[dict[str, str]] = []
 
-                reset_res = await client.post(
-                    "/auth/reset-password",
-                    json={
-                        "email": "priya@gmail.com",
-                        "reset_code": reset_code,
-                        "new_password": "NewPassword9",
-                        "confirm_password": "NewPassword9",
-                    },
-                )
-                assert reset_res.status_code == 200
+                def _capture_send_otp(recipient_email: str, full_name: str, otp_code: str, purpose: str):
+                    sent_emails.append(
+                        {
+                            "email": recipient_email,
+                            "full_name": full_name,
+                            "otp_code": otp_code,
+                            "purpose": purpose,
+                        }
+                    )
+                    return {"delivered": True, "mode": "smtp"}
 
-                login_step1 = await client.post(
-                    "/auth/login",
-                    json={"email": "priya@gmail.com", "password": "NewPassword9", "remember_me": True},
-                )
-                assert login_step1.status_code == 200
-                login_challenge = login_step1.json()["data"]
-                assert login_challenge["verification_required"] is True
-                assert login_challenge["purpose"] == "login"
-                login_otp = login_challenge["dev_otp_code"]
+                with patch("app.routers.auth.send_otp_email", side_effect=_capture_send_otp):
+                    # 2. Registration validation & 6-digit OTP verification flow
+                    bad_reg = await client.post(
+                        "/auth/register",
+                        json={
+                            "full_name": "Priya Nair",
+                            "email": "priya@gmail.com",
+                            "password": "Password1",
+                            "confirm_password": "Password2",
+                        },
+                    )
+                    assert bad_reg.status_code == 422
 
-                login_step2 = await client.post(
-                    "/auth/verify-otp",
-                    json={
-                        "email": "priya@gmail.com",
-                        "otp_code": login_otp,
-                        "purpose": "login",
-                        "remember_me": True,
-                    },
-                )
-                assert login_step2.status_code == 200
-                priya_token = login_step2.json()["data"]["access_token"]
-                priya_headers = {"Authorization": f"Bearer {priya_token}"}
+                    reg_res = await client.post(
+                        "/auth/register",
+                        json={
+                            "full_name": "Priya Nair",
+                            "email": "priya@gmail.com",
+                            "password": "Password1",
+                            "confirm_password": "Password1",
+                        },
+                    )
+                    assert reg_res.status_code == 201
+                    reg_data = reg_res.json()["data"]
+                    assert reg_data["verification_required"] is True
+                    assert reg_data["purpose"] == "register"
+                    assert "dev_otp_code" not in reg_data
+                    reg_otp = sent_emails[-1]["otp_code"]
+                    assert len(reg_otp) == 6 and reg_otp.isdigit()
+
+                    # Wrong OTP rejected
+                    wrong_otp = await client.post(
+                        "/auth/verify-otp",
+                        json={
+                            "email": "priya@gmail.com",
+                            "otp_code": "000000" if reg_otp != "000000" else "111111",
+                            "purpose": "register",
+                        },
+                    )
+                    assert wrong_otp.status_code == 401
+
+                    # Resend OTP issues fresh code & verify completes registration
+                    resend_res = await client.post(
+                        "/auth/resend-otp",
+                        json={"email": "priya@gmail.com", "purpose": "register"},
+                    )
+                    assert resend_res.status_code == 200
+                    assert "dev_otp_code" not in resend_res.json()["data"]
+                    fresh_reg_otp = sent_emails[-1]["otp_code"]
+
+                    verify_reg = await client.post(
+                        "/auth/verify-otp",
+                        json={
+                            "email": "priya@gmail.com",
+                            "otp_code": fresh_reg_otp,
+                            "purpose": "register",
+                        },
+                    )
+                    assert verify_reg.status_code == 200
+                    verify_data = verify_reg.json()["data"]
+                    assert verify_data["user"]["is_verified"] is True
+                    assert verify_data["user"]["role"] == "Authorized Reviewer"
+
+                    # Duplicate registration on verified email blocked with 409
+                    dup_reg = await client.post(
+                        "/auth/register",
+                        json={
+                            "full_name": "Priya Nair",
+                            "email": "priya@gmail.com",
+                            "password": "Password1",
+                            "confirm_password": "Password1",
+                        },
+                    )
+                    assert dup_reg.status_code == 409
+
+                    # 3. Forgot Password -> Reset Password -> 2-step Login OTP
+                    forgot_res = await client.post(
+                        "/auth/forgot-password",
+                        json={"email": "priya@gmail.com"},
+                    )
+                    assert forgot_res.status_code == 200
+                    assert "dev_reset_code" not in forgot_res.json()["data"]
+                    reset_code = sent_emails[-1]["otp_code"]
+                    assert len(reset_code) == 6 and reset_code.isdigit()
+
+                    reset_res = await client.post(
+                        "/auth/reset-password",
+                        json={
+                            "email": "priya@gmail.com",
+                            "reset_code": reset_code,
+                            "new_password": "NewPassword9",
+                            "confirm_password": "NewPassword9",
+                        },
+                    )
+                    assert reset_res.status_code == 200
+
+                    login_step1 = await client.post(
+                        "/auth/login",
+                        json={"email": "priya@gmail.com", "password": "NewPassword9", "remember_me": True},
+                    )
+                    assert login_step1.status_code == 200
+                    login_challenge = login_step1.json()["data"]
+                    assert login_challenge["verification_required"] is True
+                    assert login_challenge["purpose"] == "login"
+                    assert "dev_otp_code" not in login_challenge
+                    login_otp = sent_emails[-1]["otp_code"]
+
+                    login_step2 = await client.post(
+                        "/auth/verify-otp",
+                        json={
+                            "email": "priya@gmail.com",
+                            "otp_code": login_otp,
+                            "purpose": "login",
+                            "remember_me": True,
+                        },
+                    )
+                    assert login_step2.status_code == 200
+                    priya_token = login_step2.json()["data"]["access_token"]
+                    priya_headers = {"Authorization": f"Bearer {priya_token}"}
 
                 # 4. Verify Gmail SMTP delivery path via mocked smtplib.SMTP (ensures real STARTTLS/login/send_message)
                 config.SMTP_USER = "sender@gmail.com"
@@ -196,11 +249,13 @@ async def _run_all_api_checks(db_file: Path) -> None:
                 forbidden_users = await client.get("/auth/users", headers=priya_headers)
                 assert forbidden_users.status_code == 403
 
-                admin_step1 = await client.post(
-                    "/auth/login",
-                    json={"email": "admin@loyaltyiq.ai", "password": "Admin@1234", "remember_me": False},
-                )
-                admin_otp = admin_step1.json()["data"]["dev_otp_code"]
+                with patch("app.routers.auth.send_otp_email", side_effect=_capture_send_otp):
+                    admin_step1 = await client.post(
+                        "/auth/login",
+                        json={"email": "admin@loyaltyiq.ai", "password": "Admin@1234", "remember_me": False},
+                    )
+                    assert "dev_otp_code" not in admin_step1.json()["data"]
+                    admin_otp = sent_emails[-1]["otp_code"]
                 admin_step2 = await client.post(
                     "/auth/verify-otp",
                     json={"email": "admin@loyaltyiq.ai", "otp_code": admin_otp, "purpose": "login"},
