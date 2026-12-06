@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -30,14 +30,14 @@ const PUBLIC_NAV_ITEMS = [
 const CORE_MODULES = [
   {
     icon: Sparkles,
-    color: '#a78bfa',
+    color: 'var(--accent-primary)',
     title: 'XGBoost Churn Scoring',
     description:
       'Score subscriber churn probability in real time, classify High, Medium, and Low risk tiers, and quantify monthly and annual revenue at risk.',
   },
   {
     icon: BrainCircuit,
-    color: '#60a5fa',
+    color: 'var(--accent-secondary)',
     title: 'Explainable AI (SHAP)',
     description:
       'Inspect per-customer SHAP feature contributions, positive and negative risk drivers, and plain-language business explanations.',
@@ -58,14 +58,14 @@ const CORE_MODULES = [
   },
   {
     icon: Users,
-    color: '#f59e0b',
+    color: 'var(--risk-medium)',
     title: 'Customer Directory',
     description:
       'Search, filter, and inspect individual customer profiles and launch live churn re-analysis directly into the prediction workbench.',
   },
   {
     icon: MailCheck,
-    color: '#a78bfa',
+    color: 'var(--accent-primary)',
     title: '2-Step Email OTP & RBAC',
     description:
       'Protect workspace access with 6-digit SMTP email verification, PBKDF2-SHA256 password hashing, JWT sessions, and role-based permissions.',
@@ -130,6 +130,19 @@ export default function LandingPage({
   const [contactMessage, setContactMessage] = useState('');
   const [contactError, setContactError] = useState('');
   const [contactSubmitted, setContactSubmitted] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const isOnline = Boolean(systemHealth?.model_loaded && systemHealth?.database_connected);
 
@@ -251,6 +264,29 @@ export default function LandingPage({
         {activePage === 'home' && (
           <>
             <section className="landing-hero">
+              <div className="landing-hero-bg" aria-hidden="true">
+                {prefersReducedMotion ? (
+                  <img
+                    src="/videos/loyaltyiq-hero-poster.jpg"
+                    alt=""
+                    className="landing-hero-media"
+                  />
+                ) : (
+                  <video
+                    className="landing-hero-media"
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    poster="/videos/loyaltyiq-hero-poster.jpg"
+                  >
+                    <source src="/videos/loyaltyiq-hero.mp4" type="video/mp4" />
+                  </video>
+                )}
+                <div className="landing-hero-overlay" />
+              </div>
+
               <div className="landing-container landing-hero-grid">
                 <div>
                   <div className="status-pill" style={{ marginBottom: 20 }}>
@@ -301,7 +337,7 @@ export default function LandingPage({
                   </div>
                   <div className="landing-preview-list">
                     <div className="auth-feature-item">
-                      <Sparkles size={18} color="#a78bfa" style={{ flexShrink: 0, marginTop: 2 }} />
+                      <Sparkles size={18} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
                       <div>
                         <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Real-Time Churn Scoring</div>
                         <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -310,7 +346,7 @@ export default function LandingPage({
                       </div>
                     </div>
                     <div className="auth-feature-item">
-                      <BrainCircuit size={18} color="#60a5fa" style={{ flexShrink: 0, marginTop: 2 }} />
+                      <BrainCircuit size={18} color="var(--accent-secondary)" style={{ flexShrink: 0, marginTop: 2 }} />
                       <div>
                         <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>SHAP Explainability</div>
                         <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -375,7 +411,7 @@ export default function LandingPage({
               <div className="landing-grid-3" style={{ marginTop: 28 }}>
                 <div className="landing-card">
                   <div className="landing-icon-box">
-                    <Activity size={20} color="#a78bfa" />
+                    <Activity size={20} color="var(--accent-primary)" />
                   </div>
                   <h3>Predict</h3>
                   <p>
@@ -385,7 +421,7 @@ export default function LandingPage({
                 </div>
                 <div className="landing-card">
                   <div className="landing-icon-box">
-                    <Layers size={20} color="#60a5fa" />
+                    <Layers size={20} color="var(--accent-secondary)" />
                   </div>
                   <h3>Explain</h3>
                   <p>
@@ -407,7 +443,7 @@ export default function LandingPage({
 
               <div className="landing-card" style={{ marginTop: 24 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                  <Database size={18} color="#a78bfa" />
+                  <Database size={18} color="var(--accent-primary)" />
                   <h3 style={{ margin: 0 }}>Verified Platform Architecture</h3>
                 </div>
                 <p style={{ maxWidth: 780 }}>
@@ -548,7 +584,7 @@ export default function LandingPage({
 
                 <div className="auth-feature-list" style={{ marginTop: 24 }}>
                   <div className="auth-feature-item">
-                    <Lock size={18} color="#a78bfa" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <Lock size={18} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
                     <div>
                       <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Workspace Access</div>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -557,7 +593,7 @@ export default function LandingPage({
                     </div>
                   </div>
                   <div className="auth-feature-item">
-                    <Mail size={18} color="#60a5fa" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <Mail size={18} color="var(--accent-secondary)" style={{ flexShrink: 0, marginTop: 2 }} />
                     <div>
                       <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Role Provisioning</div>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -570,7 +606,7 @@ export default function LandingPage({
 
               <div className="auth-card" style={{ maxWidth: 'none' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-                  <MessageSquare size={18} color="#a78bfa" />
+                  <MessageSquare size={18} color="var(--accent-primary)" />
                   <h2 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Send an Inquiry</h2>
                 </div>
 
@@ -665,7 +701,7 @@ export default function LandingPage({
       <footer className="landing-footer">
         <div className="landing-container landing-footer-inner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <BrainCircuit size={18} color="#a78bfa" />
+            <BrainCircuit size={18} color="var(--accent-primary)" />
             <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>LOYALTYIQ</span>
             <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
               — Predict. Explain. Retain.

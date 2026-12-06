@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from app.config import APP_NAME, APP_TAGLINE, APP_VERSION, CORS_ORIGINS
 from app.database import init_db
 from app.ml.predictor import predictor_service
-from app.routers import analytics, analyze, auth, customers, health, retention
+from app.routers import analytics, analyze, auth, campaigns, copilot, customers, health, intelligence, retention
 from app.seed import seed_database_if_empty
 
 
@@ -59,4 +59,7 @@ app.include_router(analyze.router)
 app.include_router(customers.router)
 app.include_router(retention.router)
 app.include_router(analytics.router)
+app.include_router(intelligence.router)
+app.include_router(copilot.router)
+app.include_router(campaigns.router)
 

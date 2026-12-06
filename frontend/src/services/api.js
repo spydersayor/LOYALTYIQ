@@ -136,6 +136,76 @@ export const loyaltyApi = {
     apiClient.post('/retention/actions', payload).then((r) => r.data.data),
   getRetentionSummary: () =>
     apiClient.get('/retention/summary').then((r) => r.data.data),
+  getRetentionReviewers: () =>
+    apiClient.get('/retention/reviewers').then((r) => r.data.data),
   decideRetentionAction: (actionId, payload) =>
     apiClient.patch(`/retention/actions/${actionId}/decision`, payload).then((r) => r.data.data),
+  assignRetentionAction: (actionId, reviewerUserId) =>
+    apiClient
+      .patch(`/retention/actions/${actionId}/assign`, { reviewer_user_id: reviewerUserId })
+      .then((r) => r.data.data),
+  getRetentionCustomerTimeline: (customerId) =>
+    apiClient.get(`/retention/customers/${encodeURIComponent(customerId)}/timeline`).then((r) => r.data.data),
+  previewRetentionRecommendation: (customerId) =>
+    apiClient
+      .post(`/retention/customers/${encodeURIComponent(customerId)}/preview-recommendation`)
+      .then((r) => r.data.data),
+
+  getIntelligenceOverview: () =>
+    apiClient.get('/intelligence/overview').then((r) => r.data.data),
+  getIntelligencePriorityQueue: (params = {}) =>
+    apiClient.get('/intelligence/priority-queue', { params }).then((r) => r.data),
+  getIntelligenceContributorCustomers: (params = {}) =>
+    apiClient.get('/intelligence/contributors/customers', { params }).then((r) => r.data.data),
+  getIntelligenceCustomers: (params = {}) =>
+    apiClient.get('/intelligence/customers', { params }).then((r) => r.data),
+  getIntelligenceCustomerDetail: (customerId) =>
+    apiClient.get(`/intelligence/customers/${encodeURIComponent(customerId)}`).then((r) => r.data.data),
+  getIntelligenceExplanations: (customerId) =>
+    apiClient.get(`/intelligence/customers/${encodeURIComponent(customerId)}/explanations`).then((r) => r.data.data),
+  getIntelligenceRecommendations: (customerId) =>
+    apiClient.get(`/intelligence/customers/${encodeURIComponent(customerId)}/recommendations`).then((r) => r.data.data),
+  getCustomer360: (customerId) =>
+    apiClient.get(`/intelligence/customers/${encodeURIComponent(customerId)}/360`).then((r) => r.data.data),
+  getIntelligenceFeatureSchema: () =>
+    apiClient.get('/intelligence/feature-schema').then((r) => r.data.data),
+  simulateCustomerChurn: (customerId, featureOverrides, includeShap = true) =>
+    apiClient
+      .post(`/intelligence/customers/${encodeURIComponent(customerId)}/simulate`, {
+        feature_overrides: featureOverrides,
+        include_shap: includeShap,
+      })
+      .then((r) => r.data.data),
+
+  getCopilotSuggestions: () =>
+    apiClient.get('/copilot/suggestions').then((r) => r.data.data),
+  copilotChat: (payload) =>
+    apiClient.post('/copilot/chat', payload).then((r) => r.data.data),
+
+  getCampaignsOverview: () =>
+    apiClient.get('/campaigns/analytics/overview').then((r) => r.data.data),
+  getCampaignsComparison: () =>
+    apiClient.get('/campaigns/analytics/comparison').then((r) => r.data.data),
+  getCampaigns: (params = {}) =>
+    apiClient.get('/campaigns', { params }).then((r) => r.data),
+  createCampaign: (payload) =>
+    apiClient.post('/campaigns', payload).then((r) => r.data.data),
+  updateCampaign: (campaignId, payload) =>
+    apiClient.patch(`/campaigns/${campaignId}`, payload).then((r) => r.data.data),
+  getCampaignDetail: (campaignId) =>
+    apiClient.get(`/campaigns/${campaignId}`).then((r) => r.data.data),
+  updateCampaignStatus: (campaignId, payload) =>
+    apiClient.patch(`/campaigns/${campaignId}/status`, payload).then((r) => r.data.data),
+  previewCampaignAudience: (filters, params = {}) =>
+    apiClient.post('/campaigns/audience/preview', filters, { params }).then((r) => r.data.data),
+  activateCampaign: (campaignId, filters = null) =>
+    apiClient.post(`/campaigns/${campaignId}/activate`, filters).then((r) => r.data.data),
+  getCampaignMembers: (campaignId, params = {}) =>
+    apiClient.get(`/campaigns/${campaignId}/members`, { params }).then((r) => r.data),
+  updateCampaignMemberOutcome: (campaignId, customerId, payload) =>
+    apiClient
+      .patch(`/campaigns/${campaignId}/members/${encodeURIComponent(customerId)}/outcome`, payload)
+      .then((r) => r.data.data),
+  getCampaignAnalytics: (campaignId) =>
+    apiClient.get(`/campaigns/${campaignId}/analytics`).then((r) => r.data.data),
 };

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -16,6 +17,7 @@ from app.ml.train import ALL_FEATURES
 from app.schemas import AnalyzeRequest
 
 router = APIRouter(tags=["AI Predictions & Explainable AI"])
+logger = logging.getLogger("loyaltyiq.analyze")
 
 
 def run_and_persist_analysis(payload: dict[str, Any], save_prediction: bool = True, save_recommendation: bool = False) -> dict[str, Any]:
@@ -187,8 +189,18 @@ def analyze_customer_endpoint(
             save_recommendation=request.save_recommendation,
         )
         return {"status": "ok", "data": result}
+    except HTTPException:
+        raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to analyze customer: {exc}") from exc
+        logger.error(
+            "Customer analysis failed (customer_id=%s): %s",
+            request.customer_id or "ad-hoc",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to complete customer churn analysis. Please try again.",
+        ) from exc
 
 
 @router.get("/predictions/recent")

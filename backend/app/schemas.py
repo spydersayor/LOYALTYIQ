@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError, field_validator, model_validator
 
@@ -124,20 +125,32 @@ class RetentionActionCreate(BaseModel):
     customer_id: str = Field(..., min_length=2, max_length=64)
     customer_name: str = Field(..., min_length=1, max_length=120)
     churn_probability: float = Field(..., ge=0.0, le=1.0)
-    risk_level: Literal["High", "Medium", "Low"]
+    risk_level: Literal["High", "Medium", "Low", "Critical"]
     prediction_drivers: list[str] = Field(default_factory=list)
     recommended_action: str = Field(..., min_length=3, max_length=500)
     strategy_code: str = Field("RET-CUSTOM", max_length=64)
     rationale: Optional[str] = Field(None, max_length=1000)
+    supporting_signal: Optional[str] = Field(None, max_length=500)
+    recommendation_reason: Optional[str] = Field(None, max_length=500)
     estimated_monthly_revenue: float = Field(0.0, ge=0.0)
     prediction_id: Optional[int] = None
 
 
 class RetentionDecisionRequest(BaseModel):
-    decision: Literal["approved", "rejected"]
+    decision: Literal["approved", "rejected", "completed"]
     reviewer_name: Optional[str] = Field(None, max_length=120)
     reviewer_role: Optional[str] = Field(None, max_length=100)
     reviewer_notes: Optional[str] = Field("", max_length=500)
+
+    @model_validator(mode="after")
+    def require_rejection_reason(self) -> "RetentionDecisionRequest":
+        if self.decision == "rejected" and not (self.reviewer_notes or "").strip():
+            raise ValueError("A rejection reason is required when rejecting a retention action.")
+        return self
+
+
+class RetentionAssignRequest(BaseModel):
+    reviewer_user_id: int = Field(..., ge=1)
 
 
 class RegisterRequest(BaseModel):
@@ -258,3 +271,178 @@ class ApiResponse(BaseModel):
     status: str = "ok"
     data: Any
     meta: Optional[dict[str, Any]] = None
+
+
+SIMULATABLE_FEATURE_TYPES: dict[str, dict[str, Any]] = {
+    "senior_citizen": {"type": "boolean", "min": 0, "max": 1, "step": 1},
+    "tenure": {"type": "integer", "min": 0, "max": 120, "step": 1},
+    "monthly_charges": {"type": "number", "min": 0.01, "max": 500.0, "step": 0.5},
+    "total_charges": {"type": "number", "min": 0.0, "max": 50000.0, "step": 10.0},
+    "gender": {"type": "categorical", "options": ["Male", "Female"]},
+    "partner": {"type": "categorical", "options": ["Yes", "No"]},
+    "dependents": {"type": "categorical", "options": ["Yes", "No"]},
+    "phone_service": {"type": "categorical", "options": ["Yes", "No"]},
+    "multiple_lines": {"type": "categorical", "options": ["Yes", "No", "No phone service"]},
+    "internet_service": {"type": "categorical", "options": ["Fiber optic", "DSL", "No"]},
+    "online_security": {"type": "categorical", "options": ["Yes", "No", "No internet service"]},
+    "online_backup": {"type": "categorical", "options": ["Yes", "No", "No internet service"]},
+    "device_protection": {"type": "categorical", "options": ["Yes", "No", "No internet service"]},
+    "tech_support": {"type": "categorical", "options": ["Yes", "No", "No internet service"]},
+    "streaming_tv": {"type": "categorical", "options": ["Yes", "No", "No internet service"]},
+    "streaming_movies": {"type": "categorical", "options": ["Yes", "No", "No internet service"]},
+    "contract": {"type": "categorical", "options": ["Month-to-month", "One year", "Two year"]},
+    "paperless_billing": {"type": "categorical", "options": ["Yes", "No"]},
+    "payment_method": {
+        "type": "categorical",
+        "options": [
+            "Electronic check",
+            "Mailed check",
+            "Bank transfer (automatic)",
+            "Credit card (automatic)",
+        ],
+    },
+}
+
+
+class SimulateRequest(BaseModel):
+    feature_overrides: dict[str, Any] = Field(..., min_length=1, max_length=19)
+    include_shap: bool = True
+
+    @field_validator("feature_overrides")
+    @classmethod
+    def validate_feature_overrides(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if not v:
+            raise ValueError("At least one feature override must be provided.")
+        if len(v) > len(SIMULATABLE_FEATURE_TYPES):
+            raise ValueError(f"Too many overrides; at most {len(SIMULATABLE_FEATURE_TYPES)} features are supported.")
+
+        cleaned: dict[str, Any] = {}
+        for key, val in v.items():
+            if key not in SIMULATABLE_FEATURE_TYPES:
+                raise ValueError(f"Unknown or non-editable feature: '{key}'.")
+            spec = SIMULATABLE_FEATURE_TYPES[key]
+            ftype = spec["type"]
+
+            if ftype in ("integer", "boolean"):
+                if isinstance(val, bool):
+                    num = int(val)
+                elif isinstance(val, (int, float)) and not isinstance(val, bool):
+                    if isinstance(val, float) and (not math.isfinite(val) or not val.is_integer()):
+                        raise ValueError(f"Feature '{key}' must be a finite integer.")
+                    num = int(val)
+                else:
+                    raise ValueError(f"Feature '{key}' must be an integer.")
+                if num < spec["min"] or num > spec["max"]:
+                    raise ValueError(f"Feature '{key}' must be between {spec['min']} and {spec['max']}.")
+                cleaned[key] = num
+            elif ftype == "number":
+                if isinstance(val, bool) or not isinstance(val, (int, float)):
+                    raise ValueError(f"Feature '{key}' must be a finite number.")
+                fval = float(val)
+                if not math.isfinite(fval):
+                    raise ValueError(f"Feature '{key}' must be a finite number.")
+                if fval < spec["min"] or fval > spec["max"]:
+                    raise ValueError(f"Feature '{key}' must be between {spec['min']} and {spec['max']}.")
+                cleaned[key] = round(fval, 2)
+            elif ftype == "categorical":
+                if not isinstance(val, str) or val not in spec["options"]:
+                    raise ValueError(
+                        f"Invalid value for '{key}'. Allowed values: {', '.join(spec['options'])}."
+                    )
+                cleaned[key] = val
+
+        return cleaned
+
+
+class CopilotHistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
+class CopilotChatRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=800)
+    conversation_history: list[CopilotHistoryTurn] = Field(default_factory=list, max_length=10)
+    active_customer_id: Optional[str] = Field(None, max_length=64)
+    active_customer_name: Optional[str] = Field(None, max_length=120)
+    active_risk_category: Optional[str] = Field(None, max_length=32)
+
+    @field_validator("question")
+    @classmethod
+    def clean_question(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Please enter a valid business question.")
+        return cleaned
+
+
+CAMPAIGN_STATUS_LITERAL = Literal["Draft", "Planned", "Active", "Paused", "Completed", "Cancelled"]
+CAMPAIGN_MEMBER_STATUS_LITERAL = Literal[
+    "Targeted",
+    "Contacted",
+    "Responded",
+    "Retained",
+    "Not Retained",
+    "Excluded",
+]
+
+
+class AudienceFilterCriteria(BaseModel):
+    risk_categories: list[Literal["Critical", "High", "Medium", "Low"]] = Field(default_factory=list)
+    min_probability: Optional[float] = Field(None, ge=0.0, le=1.0)
+    max_probability: Optional[float] = Field(None, ge=0.0, le=1.0)
+    min_monthly_charges: Optional[float] = Field(None, ge=0.0, le=500.0)
+    max_monthly_charges: Optional[float] = Field(None, ge=0.0, le=500.0)
+    min_tenure: Optional[int] = Field(None, ge=0, le=120)
+    max_tenure: Optional[int] = Field(None, ge=0, le=120)
+    contract: Optional[Literal["Month-to-month", "One year", "Two year"]] = None
+    internet_service: Optional[Literal["Fiber optic", "DSL", "No"]] = None
+    payment_method: Optional[
+        Literal[
+            "Electronic check",
+            "Mailed check",
+            "Bank transfer (automatic)",
+            "Credit card (automatic)",
+        ]
+    ] = None
+    retention_status: Optional[Literal["none", "pending", "approved", "rejected", "completed"]] = None
+
+
+class CampaignCreateRequest(BaseModel):
+    campaign_name: str = Field(..., min_length=3, max_length=140)
+    description: Optional[str] = Field("", max_length=1000)
+    objective: Optional[str] = Field("", max_length=300)
+    target_risk_categories: list[Literal["Critical", "High", "Medium", "Low"]] = Field(default_factory=lambda: ["Critical", "High"])
+    target_segment: Optional[str] = Field("", max_length=160)
+    strategy_code: str = Field("RET-CONTRACT-MIGRATE", min_length=2, max_length=64)
+    planned_budget: Optional[float] = Field(None, ge=0.0, le=10_000_000.0)
+    actual_cost: Optional[float] = Field(None, ge=0.0, le=10_000_000.0)
+    status: Literal["Draft", "Planned"] = "Draft"
+    audience_filters: AudienceFilterCriteria = Field(default_factory=AudienceFilterCriteria)
+    start_date: Optional[str] = Field(None, max_length=40)
+    end_date: Optional[str] = Field(None, max_length=40)
+
+
+class CampaignUpdateRequest(BaseModel):
+    campaign_name: Optional[str] = Field(None, min_length=3, max_length=140)
+    description: Optional[str] = Field(None, max_length=1000)
+    objective: Optional[str] = Field(None, max_length=300)
+    target_risk_categories: Optional[list[Literal["Critical", "High", "Medium", "Low"]]] = None
+    target_segment: Optional[str] = Field(None, max_length=160)
+    strategy_code: Optional[str] = Field(None, min_length=2, max_length=64)
+    planned_budget: Optional[float] = Field(None, ge=0.0, le=10_000_000.0)
+    actual_cost: Optional[float] = Field(None, ge=0.0, le=10_000_000.0)
+    audience_filters: Optional[AudienceFilterCriteria] = None
+    start_date: Optional[str] = Field(None, max_length=40)
+    end_date: Optional[str] = Field(None, max_length=40)
+
+
+class CampaignStatusUpdateRequest(BaseModel):
+    status: CAMPAIGN_STATUS_LITERAL
+    actual_cost: Optional[float] = Field(None, ge=0.0, le=10_000_000.0)
+    notes: Optional[str] = Field("", max_length=500)
+
+
+class CampaignMemberOutcomeRequest(BaseModel):
+    membership_status: CAMPAIGN_MEMBER_STATUS_LITERAL
+    intervention_cost: Optional[float] = Field(None, ge=0.0, le=100_000.0)
+    notes: Optional[str] = Field("", max_length=500)

@@ -7,6 +7,7 @@ import CustomerDetailModal from '../components/CustomerDetailModal';
 export default function CustomersPage({
   globalSearch = '',
   onAnalyzeInWorkbench,
+  onOpenCustomer360,
   onDataChanged,
 }) {
   const [customers, setCustomers] = useState([]);
@@ -179,6 +180,15 @@ export default function CustomersPage({
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 6 }}>
+                        {onOpenCustomer360 && (
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => onOpenCustomer360(c.customer_id)}
+                            title="Open unified Customer 360 profile"
+                          >
+                            360°
+                          </button>
+                        )}
                         <button
                           className="btn btn-secondary btn-sm"
                           onClick={() => setSelectedCustomerId(c.customer_id)}

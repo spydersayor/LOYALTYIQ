@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   clearStoredSession,
   extractErrorMessage,
@@ -19,8 +19,19 @@ import RetentionCenterPage from './pages/RetentionCenterPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import SettingsPage from './pages/SettingsPage';
 
+const ChurnIntelligencePage = lazy(() => import('./pages/ChurnIntelligencePage'));
+const SimulatorPage = lazy(() => import('./pages/SimulatorPage'));
+const CopilotPage = lazy(() => import('./pages/CopilotPage'));
+const Customer360Page = lazy(() => import('./pages/Customer360Page'));
+const CampaignsPage = lazy(() => import('./pages/CampaignsPage'));
+
 const PROTECTED_TABS = new Set([
   'overview',
+  'intelligence',
+  'simulator',
+  'copilot',
+  'campaigns',
+  'customer360',
   'customers',
   'predictions',
   'xai',
@@ -34,11 +45,15 @@ const AUTH_MODES = new Set(['login', 'register', 'forgot']);
 
 function getInitialRoute() {
   const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+  if (rawHash.startsWith('customer360/')) {
+    const cid = decodeURIComponent(rawHash.slice('customer360/'.length)).trim();
+    return { publicView: 'auth', authMode: 'login', tab: 'customer360', customer360Id: cid || null };
+  }
   const hash = rawHash === '' || rawHash === 'landing' ? 'home' : rawHash;
-  if (PUBLIC_PAGES.has(hash)) return { publicView: hash, authMode: 'login', tab: 'overview' };
-  if (AUTH_MODES.has(hash)) return { publicView: 'auth', authMode: hash, tab: 'overview' };
-  if (PROTECTED_TABS.has(hash)) return { publicView: 'auth', authMode: 'login', tab: hash };
-  return { publicView: 'home', authMode: 'login', tab: 'overview' };
+  if (PUBLIC_PAGES.has(hash)) return { publicView: hash, authMode: 'login', tab: 'overview', customer360Id: null };
+  if (AUTH_MODES.has(hash)) return { publicView: 'auth', authMode: hash, tab: 'overview', customer360Id: null };
+  if (PROTECTED_TABS.has(hash)) return { publicView: 'auth', authMode: 'login', tab: hash, customer360Id: null };
+  return { publicView: 'home', authMode: 'login', tab: 'overview', customer360Id: null };
 }
 
 export default function App() {
@@ -49,6 +64,10 @@ export default function App() {
   const [authMode, setAuthMode] = useState(initialRoute.authMode);
 
   const [activeTab, setActiveTab] = useState(initialRoute.tab);
+  const [customer360Id, setCustomer360Id] = useState(initialRoute.customer360Id);
+  const [simulatorCustomerId, setSimulatorCustomerId] = useState(null);
+  const [copilotInitialQuestion, setCopilotInitialQuestion] = useState('');
+  const [campaignPrefillStrategy, setCampaignPrefillStrategy] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
 
@@ -152,7 +171,11 @@ export default function App() {
         return;
       }
 
-      if (PROTECTED_TABS.has(rawHash)) {
+      if (rawHash.startsWith('customer360/')) {
+        const cid = decodeURIComponent(rawHash.slice('customer360/'.length)).trim();
+        setCustomer360Id(cid || null);
+        setActiveTab('customer360');
+      } else if (PROTECTED_TABS.has(rawHash)) {
         setActiveTab(rawHash);
       } else {
         setActiveTab('overview');
@@ -224,6 +247,34 @@ export default function App() {
     const target = PROTECTED_TABS.has(tabId) ? tabId : 'overview';
     setActiveTab(target);
     syncHash(target);
+  };
+
+  const openCustomer360 = (customerId) => {
+    if (!customerId) return;
+    if (!user) {
+      setPublicView('auth');
+      setAuthMode('login');
+      syncHash('login');
+      return;
+    }
+    setCustomer360Id(customerId);
+    setActiveTab('customer360');
+    syncHash(`customer360/${encodeURIComponent(customerId)}`);
+  };
+
+  const openSimulatorForCustomer = (customerId) => {
+    setSimulatorCustomerId(customerId);
+    navigateTab('simulator');
+  };
+
+  const openCopilotForCustomer = (customerId, customerName) => {
+    setCopilotInitialQuestion(`Why is ${customerName} (${customerId}) at risk?`);
+    navigateTab('copilot');
+  };
+
+  const openCampaignsFromAction = (action) => {
+    setCampaignPrefillStrategy(action?.strategy_code || '');
+    navigateTab('campaigns');
   };
 
   const handleAnalyzeCustomerFromDirectory = (customer) => {
@@ -303,6 +354,7 @@ export default function App() {
 
       <div className="main-column">
         <Header
+          activeTab={activeTab}
           searchQuery={globalSearch}
           onSearchChange={setGlobalSearch}
           onSearchSubmit={() => navigateTab('customers')}
@@ -337,10 +389,50 @@ export default function App() {
             />
           )}
 
+          <Suspense
+            fallback={
+              <div className="panel" style={{ padding: 28 }}>
+                <div className="skeleton-line" style={{ width: '32%', height: 20, marginBottom: 14 }} />
+                <div className="skeleton-line" style={{ width: '78%', marginBottom: 10 }} />
+                <div className="skeleton-line" style={{ width: '64%' }} />
+              </div>
+            }
+          >
+            {activeTab === 'intelligence' && (
+              <ChurnIntelligencePage
+                onOpenRetentionCenter={() => navigateTab('retention')}
+                onOpenCustomer360={openCustomer360}
+              />
+            )}
+
+            {activeTab === 'simulator' && <SimulatorPage initialCustomerId={simulatorCustomerId} />}
+
+            {activeTab === 'copilot' && <CopilotPage initialQuestion={copilotInitialQuestion} />}
+
+            {activeTab === 'campaigns' && (
+              <CampaignsPage
+                initialStrategyCode={campaignPrefillStrategy}
+                onOpenCustomer360={openCustomer360}
+              />
+            )}
+
+            {activeTab === 'customer360' && (
+              <Customer360Page
+                customerId={customer360Id}
+                onBack={() => navigateTab('intelligence')}
+                onOpenSimulator={openSimulatorForCustomer}
+                onOpenRetentionCenter={() => navigateTab('retention')}
+                onOpenExplainableAI={() => navigateTab('xai')}
+                onAskCopilot={openCopilotForCustomer}
+              />
+            )}
+          </Suspense>
+
           {activeTab === 'customers' && (
             <CustomersPage
               globalSearch={globalSearch}
               onAnalyzeInWorkbench={handleAnalyzeCustomerFromDirectory}
+              onOpenCustomer360={openCustomer360}
               onDataChanged={refreshGlobalData}
             />
           )}
@@ -371,6 +463,8 @@ export default function App() {
             <RetentionCenterPage
               reviewerName={user.full_name}
               reviewerRole={user.role}
+              onOpenCustomer360={openCustomer360}
+              onOpenCampaigns={openCampaignsFromAction}
               onDataChanged={refreshGlobalData}
             />
           )}

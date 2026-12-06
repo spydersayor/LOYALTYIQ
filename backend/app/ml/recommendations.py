@@ -11,106 +11,179 @@ def generate_recommendations(
     risk_level: str,
     top_positive_contributors: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Generate actionable, non-automated retention recommendations for human reviewer approval."""
-    driver_features = {c["feature"] for c in top_positive_contributors}
-    driver_labels = [f"{c['label']}: {c['customer_value']}" for c in top_positive_contributors[:3]]
+    """Generate actionable, deterministic retention recommendations grounded in observed customer signals."""
+    driver_features = {c["feature"] for c in top_positive_contributors if isinstance(c, dict)}
+    driver_labels = [
+        f"{c['label']}: {c['customer_value']}"
+        for c in top_positive_contributors[:3]
+        if isinstance(c, dict)
+    ]
     recs: list[dict[str, Any]] = []
 
-    contract = features.get("contract", "")
-    payment = features.get("payment_method", "")
-    internet = features.get("internet_service", "")
-    online_sec = features.get("online_security", "")
-    tech_sup = features.get("tech_support", "")
-    tenure = int(features.get("tenure", 0))
-    monthly = float(features.get("monthly_charges", 0.0))
+    contract = str(features.get("contract") or "").strip()
+    payment = str(features.get("payment_method") or "").strip()
+    internet = str(features.get("internet_service") or "").strip()
+    online_sec = str(features.get("online_security") or "").strip()
+    tech_sup = str(features.get("tech_support") or "").strip()
 
-    if contract == "Month-to-month" and (risk_level in ("High", "Medium") or "contract" in driver_features):
+    raw_tenure = features.get("tenure")
+    raw_monthly = features.get("monthly_charges")
+    tenure = int(raw_tenure) if raw_tenure is not None else None
+    monthly = float(raw_monthly) if raw_monthly is not None else None
+
+    elevated_risk = risk_level in ("Critical", "High", "Medium")
+    high_or_crit = risk_level in ("Critical", "High")
+
+    #Insufficient core data check -> explicit generic fallback
+    if not contract and not internet and not payment and tenure is None:
+        return [
+            {
+                "strategy_code": "RET-GENERIC-FALLBACK",
+                "title": "Standard Account Review (Generic Fallback)",
+                "priority": "Standard",
+                "supporting_signal": "Insufficient customer feature data available for personalized targeting.",
+                "reason": "Core contract, service, and tenure attributes are missing; returning a generic review task without inventing personalization.",
+                "summary": (
+                    "Insufficient customer attributes were available to personalize retention outreach. "
+                    "Route to an Authorized Reviewer to inspect account records before taking action."
+                ),
+                "suggested_steps": [
+                    "Verify missing customer contract, tenure, and billing attributes.",
+                    "Confirm account status before queuing any retention outreach.",
+                ],
+                "target_drivers": driver_labels or [f"Predicted Risk: {risk_level}"],
+                "estimated_impact": "Ensures safe human review when feature data is incomplete",
+                "requires_human_approval": True,
+            }
+        ]
+
+    if tenure is not None and tenure <= 6 and high_or_crit:
+        mrr_text = f"${monthly:.2f}/mo" if monthly is not None else "unavailable MRR"
+        signal = f"Tenure: {tenure} months · Monthly Charges: {mrr_text} · Predicted Risk: {risk_level}"
+        recs.append(
+            {
+                "strategy_code": "RET-EARLY-TENURE-ONBOARDING",
+                "title": "Early-Tenure Account Check-In & Onboarding Review",
+                "priority": "Urgent",
+                "supporting_signal": signal,
+                "reason": (
+                    f"Customer is in the first {tenure} months of tenure with {risk_level.lower()} predicted churn risk "
+                    f"({round(churn_probability * 100, 1)}%)."
+                ),
+                "summary": (
+                    f"Early-tenure account ({tenure} months, {mrr_text}) shows {risk_level.lower()} churn likelihood. "
+                    "Recommend human Customer Success outreach to verify onboarding and service satisfaction."
+                ),
+                "suggested_steps": [
+                    "Review initial service activation and any open support tickets.",
+                    "Confirm billing and plan expectations with the customer.",
+                    "Await Retention Center reviewer approval before outreach.",
+                ],
+                "target_drivers": driver_labels or [f"Tenure: {tenure} months"],
+                "estimated_impact": "Targets early-lifecycle churn risk",
+                "requires_human_approval": True,
+            }
+        )
+
+    if contract == "Month-to-month" and (elevated_risk or "contract" in driver_features):
+        signal = f"Contract Type: Month-to-month · Predicted Probability: {round(churn_probability * 100, 1)}%"
         recs.append(
             {
                 "strategy_code": "RET-CONTRACT-MIGRATE",
-                "title": "Propose Annual Plan Migration & Loyalty Rate Lock",
-                "priority": "Urgent" if risk_level == "High" else "High",
+                "title": "Evaluate Annual Contract Upgrade Options",
+                "priority": "Urgent" if high_or_crit else "High",
+                "supporting_signal": signal,
+                "reason": "Month-to-month contract status combined with elevated predicted churn probability.",
                 "summary": (
                     "Customer is on a month-to-month agreement with elevated predicted churn likelihood. "
-                    "Recommend human account manager outreach offering a 12-month price-lock option upon review."
+                    "Recommend Authorized Reviewer evaluation of eligible multi-month or annual plan options."
                 ),
                 "suggested_steps": [
                     "Account specialist reviews recent billing and usage history.",
-                    "Prepare 1-year contract upgrade proposal with 10% loyalty rate lock.",
-                    "Await human reviewer approval before scheduling customer call.",
+                    "Identify eligible 1-year or 2-year contract options for reviewer approval.",
+                    "Await human reviewer approval before scheduling customer outreach.",
                 ],
                 "target_drivers": driver_labels or ["Contract Type: Month-to-month"],
-                "estimated_impact": "High retention lift on flexible-term cohorts",
+                "estimated_impact": "Reduces flexible-term contract churn exposure",
                 "requires_human_approval": True,
             }
         )
 
     if internet == "Fiber optic" and (online_sec == "No" or tech_sup == "No"):
+        missing_addons = [
+            name
+            for name, val in (("Online Security", online_sec), ("Tech Support", tech_sup))
+            if val == "No"
+        ]
+        signal = f"Internet Service: Fiber optic · Missing Add-ons: {', '.join(missing_addons)}"
         recs.append(
             {
                 "strategy_code": "RET-VALUE-BUNDLE",
-                "title": "Offer Complimentary Security & Priority Tech Support Review",
-                "priority": "High" if risk_level == "High" else "Standard",
+                "title": "Review Security & Tech Support Coverage Gaps",
+                "priority": "High" if high_or_crit else "Standard",
+                "supporting_signal": signal,
+                "reason": f"Fiber optic subscriber currently has {', '.join(missing_addons)} set to No.",
                 "summary": (
-                    "Fiber optic subscriber lacks Online Security or Tech Support add-ons. "
-                    "Bundled support services are associated with stronger multi-quarter retention."
+                    f"Fiber optic subscriber lacks {' and '.join(missing_addons)}. "
+                    "Recommend reviewing eligible support and security add-on options with the customer."
                 ),
                 "suggested_steps": [
-                    "Verify eligible security/tech-support add-on bundle options.",
-                    "Draft value-add protection trial proposal (3 months complimentary).",
-                    "Log outreach task only after Retention Center manager approval.",
+                    "Verify eligible security and tech-support add-on options for this account.",
+                    "Prepare a service coverage summary for Retention Center review.",
                 ],
                 "target_drivers": [
                     f"Internet Service: {internet}",
                     f"Online Security: {online_sec}",
                     f"Tech Support: {tech_sup}",
                 ],
-                "estimated_impact": "Improves perceived service reliability and stickiness",
+                "estimated_impact": "Addresses service-support coverage gaps",
                 "requires_human_approval": True,
             }
         )
 
-    if payment == "Electronic check" and risk_level in ("High", "Medium"):
+    if payment == "Electronic check" and elevated_risk:
+        signal = f"Payment Method: Electronic check · Predicted Risk: {risk_level}"
         recs.append(
             {
                 "strategy_code": "RET-AUTOPAY-ENROLL",
-                "title": "Guided Auto-Pay Migration & Billing Friction Check",
-                "priority": "High" if risk_level == "High" else "Standard",
+                "title": "Billing Friction Check & Auto-Pay Migration Review",
+                "priority": "High" if high_or_crit else "Standard",
+                "supporting_signal": signal,
+                "reason": "Electronic check payment method is active alongside elevated predicted churn risk.",
                 "summary": (
-                    "Customer pays via Electronic Check, which correlates with higher billing friction. "
-                    "Recommend human review of a one-time billing credit for switching to automatic payment."
+                    "Customer pays via Electronic check with elevated churn likelihood. "
+                    "Recommend reviewing billing history and presenting automatic payment options upon approval."
                 ),
                 "suggested_steps": [
-                    "Check account for past failed payments or invoice disputes.",
-                    "Prepare $15 one-time statement credit offer for auto-pay enrollment.",
-                    "Require Retention Center approval before sending communication.",
+                    "Check account for past failed payments or invoice friction.",
+                    "Prepare automatic payment enrollment guidance for reviewer approval.",
                 ],
                 "target_drivers": ["Payment Method: Electronic check"],
-                "estimated_impact": "Reduces involuntary & payment-friction churn",
+                "estimated_impact": "Reduces payment-method friction",
                 "requires_human_approval": True,
             }
         )
 
-    if tenure <= 12 or monthly >= 80.0:
+    if monthly is not None and monthly >= 85.0 and high_or_crit:
+        tenure_text = f"{tenure} mo" if tenure is not None else "unknown tenure"
+        signal = f"Monthly Charges: ${monthly:.2f}/mo · Tenure: {tenure_text}"
         recs.append(
             {
-                "strategy_code": "RET-CONCIERGE-CHECKIN",
-                "title": "Executive Onboarding & Plan Fit Optimization",
-                "priority": "Urgent" if risk_level == "High" and tenure <= 6 else "Standard",
+                "strategy_code": "RET-HIGH-MRR-PROTECT",
+                "title": "High-MRR Plan-Fit & Retention Review",
+                "priority": "Urgent" if risk_level == "Critical" else "High",
+                "supporting_signal": signal,
+                "reason": f"High monthly spend (${monthly:.2f}/mo) paired with {risk_level.lower()} churn probability.",
                 "summary": (
-                    f"Customer has {tenure} months tenure and ${monthly:.2f}/mo spend. "
-                    "Recommend proactive Customer Success check-in to right-size plan features and confirm satisfaction."
+                    f"Account carries ${monthly:.2f}/mo in recurring charges with {risk_level.lower()} churn risk. "
+                    "Prioritize human review of plan utilization and service fit."
                 ),
                 "suggested_steps": [
-                    "Review streaming/phone utilization against current monthly tier.",
-                    "Prepare personalized plan optimization summary.",
-                    "Assign to Customer Success Specialist once approved.",
+                    "Audit active add-ons against customer utilization.",
+                    "Prepare a plan-fit review for Retention Center sign-off.",
                 ],
-                "target_drivers": [
-                    f"Tenure: {tenure} months",
-                    f"Monthly Charges: ${monthly:.2f}",
-                ],
-                "estimated_impact": "Protects high-MRR early-tenure accounts",
+                "target_drivers": [f"Monthly Charges: ${monthly:.2f}"],
+                "estimated_impact": "Protects high-MRR at-risk revenue",
                 "requires_human_approval": True,
             }
         )
@@ -118,22 +191,23 @@ def generate_recommendations(
     if not recs:
         recs.append(
             {
-                "strategy_code": "RET-LOYALTY-RECOGNITION",
-                "title": "Quarterly Loyalty Check-In & Advocacy Program Invite",
+                "strategy_code": "RET-GENERIC-FALLBACK",
+                "title": "Periodic Account Health Check (Generic Fallback)",
                 "priority": "Monitor" if risk_level == "Low" else "Standard",
+                "supporting_signal": f"Predicted Risk: {risk_level} ({round(churn_probability * 100, 1)}%)",
+                "reason": "No high-risk contract, payment, add-on, or early-tenure trigger matched; using standard fallback.",
                 "summary": (
-                    "Customer shows stable retention indicators. Queue low-touch loyalty appreciation "
-                    "or annual service health check for human reviewer sign-off."
+                    "Customer does not match specific high-risk intervention triggers. "
+                    "Queue a standard periodic account health check for human reviewer sign-off."
                 ),
                 "suggested_steps": [
                     "Confirm zero open support tickets.",
-                    "Queue loyalty appreciation note for periodic customer newsletter.",
+                    "Log periodic account check-in if approved by reviewer.",
                 ],
                 "target_drivers": driver_labels or [f"Risk Level: {risk_level}"],
-                "estimated_impact": "Maintains long-term advocacy and low churn",
+                "estimated_impact": "Maintains routine account oversight without over-intervening",
                 "requires_human_approval": True,
             }
         )
 
     return recs
-

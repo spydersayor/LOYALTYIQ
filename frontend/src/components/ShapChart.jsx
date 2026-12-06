@@ -10,17 +10,29 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import {
+  CHART_AXIS_PROPS,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+  CHART_TOOLTIP_STYLE,
+} from '../utils/chartTheme';
 
-export default function ShapChart({ contributions = [], maxItems = 10, height = 340 }) {
-  const topItems = contributions.slice(0, maxItems).map((item) => ({
-    ...item,
-    shortLabel: `${item.label}: ${item.customer_value}`,
-  }));
+export default function ShapChart({ contributions = [], maxItems = 8, height = 280 }) {
+  const rows = [...contributions]
+    .sort((a, b) => Math.abs(b.shap_value) - Math.abs(a.shap_value))
+    .slice(0, maxItems)
+    .reverse()
+    .map((item) => ({
+      name: item.label || item.feature,
+      shap: Number(item.shap_value?.toFixed ? item.shap_value.toFixed(4) : item.shap_value),
+      customer_value: item.customer_value,
+      direction: item.direction,
+    }));
 
-  if (topItems.length === 0) {
+  if (rows.length === 0) {
     return (
-      <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem', padding: '20px 0' }}>
-        No SHAP contribution data available yet.
+      <div style={{ color: 'var(--text-muted)', fontSize: '0.84rem', padding: '16px 0' }}>
+        No SHAP feature attributions available for this record.
       </div>
     );
   }
@@ -28,56 +40,34 @@ export default function ShapChart({ contributions = [], maxItems = 10, height = 
   return (
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart
-          data={topItems}
-          layout="vertical"
-          margin={{ top: 8, right: 24, left: 16, bottom: 8 }}
-        >
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" horizontal={false} />
+        <BarChart data={rows} layout="vertical" margin={{ top: 6, right: 20, left: 10, bottom: 6 }}>
+          <CartesianGrid {...CHART_GRID_PROPS} horizontal={false} />
           <XAxis
             type="number"
-            stroke="#94a3b8"
-            tick={{ fill: '#94a3b8', fontSize: 11 }}
-            tickFormatter={(v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2))}
+            {...CHART_AXIS_PROPS}
+            tickFormatter={(v) => (v > 0 ? `+${v}` : `${v}`)}
           />
           <YAxis
             type="category"
-            dataKey="shortLabel"
-            width={195}
-            stroke="#94a3b8"
-            tick={{ fill: '#e2e8f0', fontSize: 11.5 }}
+            dataKey="name"
+            width={142}
+            {...CHART_AXIS_PROPS}
+            tick={{ fill: CHART_COLORS.tickPrimary, fontSize: 11.5 }}
           />
-          <ReferenceLine x={0} stroke="rgba(148,163,184,0.45)" />
+          <ReferenceLine x={0} stroke="rgba(255, 255, 255, 0.22)" />
           <Tooltip
-            contentStyle={{
-              background: '#0b1124',
-              border: '1px solid rgba(139,92,246,0.45)',
-              borderRadius: '10px',
-              color: '#f1f5f9',
-              fontSize: '0.8rem',
-            }}
+            contentStyle={CHART_TOOLTIP_STYLE}
             formatter={(value, _name, props) => {
               const num = Number(value);
-              const directionText =
-                num > 0
-                  ? 'Increases predicted churn likelihood'
-                  : num < 0
-                    ? 'Reduces predicted churn likelihood'
-                    : 'Neutral contribution';
-              return [`${num > 0 ? '+' : ''}${num.toFixed(4)} (${directionText})`, props.payload.label];
+              const valStr = num >= 0 ? `+${num.toFixed(4)} (increases risk)` : `${num.toFixed(4)} (reduces risk)`;
+              return [valStr, `Value: ${props?.payload?.customer_value ?? ''}`];
             }}
           />
-          <Bar dataKey="shap_value" radius={[4, 4, 4, 4]}>
-            {topItems.map((entry) => (
+          <Bar dataKey="shap" radius={[0, 4, 4, 0]} isAnimationActive={false}>
+            {rows.map((entry, idx) => (
               <Cell
-                key={entry.feature}
-                fill={
-                  entry.shap_value > 0
-                    ? '#ef4444'
-                    : entry.shap_value < 0
-                      ? '#10b981'
-                      : '#64748b'
-                }
+                key={`${entry.name}-${idx}`}
+                fill={entry.shap >= 0 ? CHART_COLORS.high : CHART_COLORS.low}
               />
             ))}
           </Bar>
@@ -86,4 +76,3 @@ export default function ShapChart({ contributions = [], maxItems = 10, height = 
     </div>
   );
 }
-

@@ -122,14 +122,14 @@ export default function SettingsPage({
         <div className="panel">
           <div className="panel-header">
             <div className="panel-title">
-              <Database size={17} color="#3b82f6" />
+              <Database size={16} color="var(--accent-secondary)" />
               System Health &amp; Runtime Diagnostics
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.85rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--text-secondary)' }}>FastAPI Service</span>
-              <span style={{ color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ color: 'var(--risk-low)', display: 'flex', alignItems: 'center', gap: 5 }}>
                 <CheckCircle2 size={14} /> {systemHealth?.service || 'LOYALTYIQ'} v{systemHealth?.version || '1.1.0'}
               </span>
             </div>
@@ -158,7 +158,7 @@ export default function SettingsPage({
           <div className="panel-header">
             <div>
               <div className="panel-title">
-                <Users size={17} color="#a78bfa" />
+                <Users size={16} color="var(--accent-primary)" />
                 Admin Role &amp; Access Management
               </div>
               <div className="panel-subtitle">
@@ -225,7 +225,7 @@ export default function SettingsPage({
       <div className="panel">
         <div className="panel-header">
           <div className="panel-title">
-            <Cpu size={17} color="#a78bfa" />
+            <Cpu size={16} color="var(--accent-primary)" />
             Trained Model Evaluation Metrics &amp; Risk Thresholds
           </div>
         </div>

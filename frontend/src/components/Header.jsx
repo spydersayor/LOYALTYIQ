@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Bell,
-  BrainCircuit,
   ChevronDown,
   LogOut,
   Menu,
@@ -10,7 +9,23 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
+const TAB_LABELS = {
+  overview: 'Overview',
+  intelligence: 'Churn Intelligence',
+  simulator: 'What-If Simulator',
+  copilot: 'Retention Copilot',
+  campaigns: 'Campaigns & ROI',
+  customer360: 'Customer 360',
+  customers: 'Customers',
+  predictions: 'AI Churn Prediction',
+  xai: 'Explainable AI',
+  retention: 'Retention Center',
+  analytics: 'Analytics',
+  settings: 'Settings',
+};
+
 export default function Header({
+  activeTab = 'overview',
   searchQuery,
   onSearchChange,
   onSearchSubmit,
@@ -48,22 +63,11 @@ export default function Header({
           <Menu size={18} />
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span
-            style={{
-              display: 'inline-grid',
-              placeItems: 'center',
-              width: 26,
-              height: 26,
-              borderRadius: 7,
-              background: 'var(--accent-gradient)',
-              color: '#fff',
-            }}
-          >
-            <BrainCircuit size={15} />
-          </span>
-          <span style={{ fontWeight: 700, fontSize: '0.92rem', letterSpacing: '0.03em' }}>
-            LOYALTYIQ
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+          <span style={{ color: 'var(--text-muted)' }}>Workspace</span>
+          <span style={{ color: 'var(--text-muted)' }}>/</span>
+          <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
+            {TAB_LABELS[activeTab] || 'Overview'}
           </span>
         </div>
 
@@ -74,7 +78,7 @@ export default function Header({
             onSearchSubmit?.();
           }}
         >
-          <Search size={15} color="#64748b" />
+          <Search size={14} color="var(--text-muted)" />
           <input
             type="text"
             placeholder="Search customer ID, name, contract, or payment..."

@@ -537,7 +537,7 @@ export default function PredictionsPage({
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <div style={{ fontSize: '0.78rem', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--risk-medium)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <DollarSign size={14} />
                   Revenue at Risk
                 </div>
@@ -558,7 +558,7 @@ export default function PredictionsPage({
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <div style={{ fontSize: '0.78rem', color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--risk-low)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <TrendingDown size={15} />
                   Protective Drivers
                 </div>
@@ -584,7 +584,7 @@ export default function PredictionsPage({
                 border: '1px solid var(--border-subtle)',
               }}
             >
-              <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#fca5a5', display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--risk-high)', display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
                 <TrendingUp size={16} />
                 Main Reasons for Churn (Model Risk Contributors)
               </div>
@@ -607,7 +607,7 @@ export default function PredictionsPage({
                       }}
                     >
                       <span>{c.business_explanation}</span>
-                      <span className="mono" style={{ color: '#fca5a5', whiteSpace: 'nowrap' }}>
+                      <span className="mono" style={{ color: 'var(--risk-high)', whiteSpace: 'nowrap' }}>
                         +{c.shap_value.toFixed(3)}
                       </span>
                     </div>
@@ -636,7 +636,7 @@ export default function PredictionsPage({
             <div className="panel-header">
               <div>
                 <div className="panel-title">
-                  <ShieldAlert size={17} color="#a78bfa" />
+                  <ShieldAlert size={17} color="var(--accent-primary)" />
                   Personalized Retention Recommendations
                 </div>
                 <div className="panel-subtitle">

@@ -86,6 +86,22 @@ export default function AuthPage({
   const [serverError, setServerError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const showAuthVideo = (mode === 'login' || mode === 'register') && !videoFailed;
 
   const isOnline = Boolean(systemHealth?.model_loaded && systemHealth?.database_connected);
 
@@ -293,7 +309,32 @@ export default function AuthPage({
   };
 
   return (
-    <div className="auth-shell">
+    <div className={`auth-shell ${mode === 'login' || mode === 'register' ? 'auth-shell-video' : ''}`}>
+      {(mode === 'login' || mode === 'register') && (
+        <div className="auth-bg-layer" aria-hidden="true">
+          {prefersReducedMotion || !showAuthVideo ? (
+            <img
+              src="/videos/loyaltyiq-auth-poster.jpg"
+              alt=""
+              className="auth-bg-media"
+            />
+          ) : (
+            <video
+              className="auth-bg-media"
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              poster="/videos/loyaltyiq-auth-poster.jpg"
+              onError={() => setVideoFailed(true)}
+            >
+              <source src="/videos/loyaltyiq-auth.mp4" type="video/mp4" />
+            </video>
+          )}
+          <div className="auth-bg-overlay" />
+        </div>
+      )}
       <div className="auth-hero">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -323,7 +364,7 @@ export default function AuthPage({
 
           <div className="auth-feature-list">
             <div className="auth-feature-item">
-              <MailCheck size={18} color="#a78bfa" style={{ flexShrink: 0, marginTop: 2 }} />
+              <MailCheck size={18} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
                 <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>2-Step Email OTP Protection</div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -332,7 +373,7 @@ export default function AuthPage({
               </div>
             </div>
             <div className="auth-feature-item">
-              <Sparkles size={18} color="#60a5fa" style={{ flexShrink: 0, marginTop: 2 }} />
+              <Sparkles size={18} color="var(--accent-secondary)" style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
                 <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>XGBoost Churn Scoring &amp; Revenue at Risk</div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -386,7 +427,7 @@ export default function AuthPage({
                       : 'Verify your account email to issue a new password.'}
               </p>
             </div>
-            {otpChallenge ? <MailCheck size={20} color="#a78bfa" /> : <Lock size={19} color="#a78bfa" />}
+            {otpChallenge ? <MailCheck size={20} color="var(--accent-primary)" /> : <Lock size={19} color="var(--accent-primary)" />}
           </div>
 
           {!otpChallenge && mode !== 'forgot' && (
@@ -504,7 +545,7 @@ export default function AuthPage({
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    style={{ accentColor: '#8b5cf6' }}
+                    style={{ accentColor: 'var(--accent-primary)' }}
                   />
                   Remember me
                 </label>
@@ -514,7 +555,7 @@ export default function AuthPage({
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: '#a78bfa',
+                    color: 'var(--accent-primary)',
                     fontSize: '0.8rem',
                     fontWeight: 600,
                     cursor: 'pointer',

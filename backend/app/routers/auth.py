@@ -290,13 +290,15 @@ def get_me(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str
 def logout_user(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     jti = current_user.get("_jti")
     exp_ts = current_user.get("_exp")
-    if jti:
-        exp_iso = (
-            datetime.fromtimestamp(exp_ts, tz=timezone.utc).isoformat()
-            if exp_ts
-            else datetime.now(timezone.utc).isoformat()
-        )
-        with db_session() as conn:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db_session() as conn:
+        conn.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now_iso,))
+        if jti:
+            exp_iso = (
+                datetime.fromtimestamp(exp_ts, tz=timezone.utc).isoformat()
+                if exp_ts
+                else now_iso
+            )
             conn.execute(
                 "INSERT OR IGNORE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)",
                 (jti, exp_iso),

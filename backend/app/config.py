@@ -56,6 +56,18 @@ AUTHORIZED_REVIEWERS = [
 HIGH_RISK_THRESHOLD = float(os.getenv("LOYALTYIQ_HIGH_RISK_THRESHOLD", "0.65"))
 MEDIUM_RISK_THRESHOLD = float(os.getenv("LOYALTYIQ_MEDIUM_RISK_THRESHOLD", "0.35"))
 
+# 4-tier AI Churn Intelligence thresholds (Low < 25%, Medium 25-50%, High 50-75%, Critical >= 75%)
+INTELLIGENCE_MEDIUM_THRESHOLD = float(os.getenv("LOYALTYIQ_INTELLIGENCE_MEDIUM_THRESHOLD", "0.25"))
+INTELLIGENCE_HIGH_THRESHOLD = float(os.getenv("LOYALTYIQ_INTELLIGENCE_HIGH_THRESHOLD", "0.50"))
+INTELLIGENCE_CRITICAL_THRESHOLD = float(os.getenv("LOYALTYIQ_INTELLIGENCE_CRITICAL_THRESHOLD", "0.75"))
+
+# Optional Server-Side LLM Provider for AI Retention Copilot (falls back to deterministic grounded synthesis if unset)
+LLM_PROVIDER = os.getenv("LOYALTYIQ_LLM_PROVIDER", "openai_compatible").strip()
+LLM_API_KEY = os.getenv("LOYALTYIQ_LLM_API_KEY", "").strip()
+LLM_BASE_URL = os.getenv("LOYALTYIQ_LLM_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+LLM_MODEL = os.getenv("LOYALTYIQ_LLM_MODEL", "gpt-4o-mini").strip()
+LLM_TIMEOUT_SECONDS = max(2, int(os.getenv("LOYALTYIQ_LLM_TIMEOUT_SECONDS", "12")))
+
 AUTH_TOKEN_TTL_HOURS = int(os.getenv("LOYALTYIQ_TOKEN_TTL_HOURS", "12"))
 AUTH_REMEMBER_TTL_DAYS = int(os.getenv("LOYALTYIQ_REMEMBER_TTL_DAYS", "14"))
 

@@ -198,12 +198,12 @@ export default function CustomerDetailModal({
               <div
                 style={{
                   padding: 16,
-                  borderRadius: 12,
-                  background: 'rgba(12, 19, 38, 0.9)',
-                  border: '1px solid var(--border-accent)',
+                  borderRadius: 10,
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-default)',
                 }}
               >
-                <div style={{ fontWeight: 600, fontSize: '0.92rem', marginBottom: 6 }}>
+                <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: 6 }}>
                   Live SHAP Feature Contributions
                 </div>
                 <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: 10 }}>
@@ -214,8 +214,9 @@ export default function CustomerDetailModal({
                   style={{
                     marginTop: 10,
                     padding: 10,
-                    borderRadius: 8,
-                    background: 'rgba(99, 102, 241, 0.09)',
+                    borderRadius: 6,
+                    background: 'var(--accent-primary-muted)',
+                    border: '1px solid var(--border-accent)',
                     fontSize: '0.8rem',
                   }}
                 >

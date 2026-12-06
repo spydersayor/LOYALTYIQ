@@ -12,6 +12,12 @@ import {
 import { extractErrorMessage, loyaltyApi } from '../services/api';
 import { RiskBadge } from '../components/RiskBadge';
 import ShapChart from '../components/ShapChart';
+import {
+  CHART_AXIS_PROPS,
+  CHART_COLORS,
+  CHART_GRID_PROPS,
+  CHART_TOOLTIP_STYLE,
+} from '../utils/chartTheme';
 
 export default function ExplainableAIPage({ activeAnalysis, recentPredictions = [], modelInfo }) {
   const [selectedId, setSelectedId] = useState(activeAnalysis?.prediction_id || recentPredictions[0]?.id || null);
@@ -95,7 +101,7 @@ export default function ExplainableAIPage({ activeAnalysis, recentPredictions = 
           <div className="panel-header">
             <div>
               <div className="panel-title">
-                <BrainCircuit size={17} color="#a78bfa" />
+                <BrainCircuit size={16} color="var(--accent-primary)" />
                 Customer-Specific SHAP Contributions
               </div>
               <div className="panel-subtitle">
@@ -129,23 +135,17 @@ export default function ExplainableAIPage({ activeAnalysis, recentPredictions = 
                 layout="vertical"
                 margin={{ top: 6, right: 20, left: 10, bottom: 6 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" horizontal={false} />
-                <XAxis type="number" stroke="#94a3b8" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                <CartesianGrid {...CHART_GRID_PROPS} horizontal={false} />
+                <XAxis type="number" {...CHART_AXIS_PROPS} />
                 <YAxis
                   type="category"
                   dataKey="label"
                   width={150}
-                  stroke="#94a3b8"
-                  tick={{ fill: '#e2e8f0', fontSize: 11.5 }}
+                  {...CHART_AXIS_PROPS}
+                  tick={{ fill: CHART_COLORS.tickPrimary, fontSize: 11.5 }}
                 />
-                <Tooltip
-                  contentStyle={{
-                    background: '#0b1124',
-                    border: '1px solid rgba(139,92,246,0.4)',
-                    borderRadius: 10,
-                  }}
-                />
-                <Bar dataKey="mean_abs_shap" name="Mean |SHAP|" fill="#6366f1" radius={[0, 5, 5, 0]} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Bar dataKey="mean_abs_shap" name="Mean |SHAP|" fill={CHART_COLORS.accent} radius={[0, 4, 4, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -156,8 +156,8 @@ export default function ExplainableAIPage({ activeAnalysis, recentPredictions = 
         <div className="grid-2">
           <div className="panel">
             <div className="panel-header">
-              <div className="panel-title" style={{ color: '#fca5a5' }}>
-                <TrendingUp size={17} />
+              <div className="panel-title" style={{ color: 'var(--risk-high)' }}>
+                <TrendingUp size={16} />
                 Upward Risk Contributors (Plain-English View)
               </div>
             </div>
@@ -167,14 +167,14 @@ export default function ExplainableAIPage({ activeAnalysis, recentPredictions = 
                   key={item.feature}
                   style={{
                     padding: 12,
-                    borderRadius: 10,
-                    background: 'rgba(239, 68, 68, 0.08)',
-                    border: '1px solid rgba(239, 68, 68, 0.25)',
+                    borderRadius: 8,
+                    background: 'var(--risk-high-bg)',
+                    border: '1px solid var(--risk-high-border)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: '0.86rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: '0.85rem' }}>
                     <span>{item.label}: {item.customer_value}</span>
-                    <span className="mono" style={{ color: '#fca5a5' }}>+{item.shap_value.toFixed(3)}</span>
+                    <span className="mono" style={{ color: 'var(--risk-high)' }}>+{item.shap_value.toFixed(3)}</span>
                   </div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                     {item.business_explanation}
@@ -191,8 +191,8 @@ export default function ExplainableAIPage({ activeAnalysis, recentPredictions = 
 
           <div className="panel">
             <div className="panel-header">
-              <div className="panel-title" style={{ color: '#6ee7b7' }}>
-                <TrendingDown size={17} />
+              <div className="panel-title" style={{ color: 'var(--risk-low)' }}>
+                <TrendingDown size={16} />
                 Protective Retention Contributors (Plain-English View)
               </div>
             </div>
@@ -202,14 +202,14 @@ export default function ExplainableAIPage({ activeAnalysis, recentPredictions = 
                   key={item.feature}
                   style={{
                     padding: 12,
-                    borderRadius: 10,
-                    background: 'rgba(16, 185, 129, 0.08)',
-                    border: '1px solid rgba(16, 185, 129, 0.25)',
+                    borderRadius: 8,
+                    background: 'var(--risk-low-bg)',
+                    border: '1px solid var(--risk-low-border)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: '0.86rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: '0.85rem' }}>
                     <span>{item.label}: {item.customer_value}</span>
-                    <span className="mono" style={{ color: '#6ee7b7' }}>{item.shap_value.toFixed(3)}</span>
+                    <span className="mono" style={{ color: 'var(--risk-low)' }}>{item.shap_value.toFixed(3)}</span>
                   </div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                     {item.business_explanation}
